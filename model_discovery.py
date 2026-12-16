@@ -203,7 +203,8 @@ def _read_ccswitch_credentials(spec: providers.ProviderSpec) -> list[tuple[str, 
     if not db_path.is_file():
         return []
     found: list[tuple[str, str]] = []
-    tokens_to_match = {spec.id.lower(), spec.upstream_host.lower(), *spec.aliases}
+    exact_names = {spec.id.lower(), spec.label.lower(), *(a.lower() for a in spec.aliases)}
+    host = (spec.upstream_host or "").lower()
     try:
         conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=1.0)
         try:
@@ -211,15 +212,21 @@ def _read_ccswitch_credentials(spec: providers.ProviderSpec) -> list[tuple[str, 
         finally:
             conn.close()
         for name, raw_cfg, site in rows:
-            blob = f"{name or ''} {raw_cfg or ''} {site or ''}".lower()
-            if not any(tok and tok in blob for tok in tokens_to_match):
-                continue
             try:
                 cfg = json.loads(raw_cfg or "{}")
             except Exception:
                 continue
             auth = cfg.get("auth") or {}
             env = cfg.get("env") or {}
+            cfg_urls = " ".join([
+                str(site or ""),
+                str(env.get("ANTHROPIC_BASE_URL") or ""),
+                str(cfg.get("config") or ""),
+            ]).lower()
+            host_match = bool(host and host in cfg_urls)
+            name_match = (name or "").strip().lower() in exact_names
+            if not (host_match or name_match):
+                continue
             for cand in (auth.get("OPENAI_API_KEY"), env.get("ANTHROPIC_AUTH_TOKEN"), env.get("ANTHROPIC_API_KEY")):
                 val = str(cand or "").strip()
                 if val and not val.startswith("local-"):

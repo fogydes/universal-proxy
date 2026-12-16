@@ -203,6 +203,8 @@ def test_12zx_persistent_effort_normalized_and_400_format_recovery(monkeypatch: 
 
     first_sent = json.loads(fake.requests[0]["body"])
     assert first_sent["reasoning"]["effort"] == "xhigh"
+    low_hdrs = [k.lower() for k in fake.requests[0]["headers"]]
+    assert len(low_hdrs) == len(set(low_hdrs)), "Duplicate case-variant headers trigger Cloudflare 400"
 
     retry_sent = json.loads(fake.requests[1]["body"])
     assert "previous_response_id" not in retry_sent

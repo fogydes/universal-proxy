@@ -292,9 +292,7 @@ async def models_discovery(refresh: bool = False, provider: str = "") -> JSONRes
         client_getter=claude_engine.get_shared_client,
         refresh=refresh,
     )
-    data["available_providers"] = [
-        {"id": p.id, "label": p.label, "upstream": p.upstream_safe} for p in providers.PROVIDERS.values()
-    ]
+    data["available_providers"] = _provider_summary()
     return JSONResponse(data)
 
 

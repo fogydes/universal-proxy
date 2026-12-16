@@ -711,11 +711,18 @@ def _clean_response_headers(headers: Any) -> Dict[str, str]:
     return {k: v for k, v in headers.items() if k.lower() not in STRIP_RESPONSE_HEADERS}
 
 
+def _set_header_ci(hdrs: Dict[str, str], name: str, value: str) -> None:
+    target = name.lower()
+    for existing in [k for k in hdrs if k.lower() == target]:
+        del hdrs[existing]
+    hdrs[name] = value
+
+
 def _build_upstream_headers(request: Request, provider: providers.ProviderSpec) -> Dict[str, str]:
     out: Dict[str, str] = {}
     for k, v in request.headers.items():
         if k.lower() not in HOP_BY_HOP:
-            out[k] = v
+            _set_header_ci(out, k, v)
 
     auth_hdr = request.headers.get("authorization")
     env_key = providers.resolve_provider_api_key(provider)
@@ -727,15 +734,17 @@ def _build_upstream_headers(request: Request, provider: providers.ProviderSpec) 
     if not token and env_key:
         token = env_key
     if token:
-        out["Authorization"] = f"Bearer {token}"
+        _set_header_ci(out, "Authorization", f"Bearer {token}")
 
-    out.setdefault("Content-Type", "application/json")
-    out.setdefault("Accept", "text/event-stream")
-    out["accept-encoding"] = "identity"
+    if not any(k.lower() == "content-type" for k in out):
+        _set_header_ci(out, "Content-Type", "application/json")
+    if not any(k.lower() == "accept" for k in out):
+        _set_header_ci(out, "Accept", "text/event-stream")
+    _set_header_ci(out, "accept-encoding", "identity")
 
-    ua = out.get("user-agent") or out.get("User-Agent")
+    ua = next((v for k, v in out.items() if k.lower() == "user-agent"), "")
     if not ua or "python" in ua.lower() or "curl" in ua.lower():
-        out["User-Agent"] = "Codex Desktop"
+        _set_header_ci(out, "User-Agent", "Codex Desktop")
     return out
 
 
