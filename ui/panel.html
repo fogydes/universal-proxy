@@ -295,7 +295,7 @@
 
   .provider-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
     gap: 16px;
   }
   .pcard {
@@ -910,7 +910,6 @@
           <option value="">All Providers</option>
           <option value="xingchi">XingChi</option>
           <option value="agentrouter">AgentRouter</option>
-          <option value="12zx">12zx (GPT)</option>
         </select>
         <input type="search" id="feedSearch" placeholder="Filter events..." aria-label="Filter event messages">
         <button type="button" id="ffAll" aria-pressed="true">All Events</button>
@@ -1404,7 +1403,7 @@ function renderChartSvg() {
 function renderGuards(stats) {
   const cx = stats.codex || {};
   const rows = [
-    { name: "12zx Effort Mapped (persistent -> xhigh)", val: cx.effort_normalized || 0, cls: "warn" },
+    { name: "Unsupported Effort Normalized", val: cx.effort_normalized || 0, cls: "warn" },
     { name: "HTTP 400 Stateless & Format Recoveries", val: (cx.invalid_request_recoveries || 0) + (cx.stateless_fallbacks_applied || 0), cls: "good" },
     { name: "5xx & Pre-Commit SSE Retries", val: (stats.retries || 0) + (cx.stream_precommit_retries || 0) + (cx.transport_retries || 0), cls: "warn" },
     { name: "Conversation Turns Compacted", val: (stats.compacted_requests || 0) + (cx.compacted_requests || 0), cls: "" },

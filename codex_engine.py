@@ -6,8 +6,8 @@ Combines all Codex compatibility and recovery mechanisms across providers:
     strict stream completion verification, /v1/models TTL cache + local catalog.
   * AgentRouter: Pre-commit SSE priming, anti-stampede rate-limit stagger,
     stateless cross-resource HTTP 400 recovery, historical image pruning.
-  * 12zx.net (GPT): Proactive unsupported reasoning.effort mapping ('persistent' -> 'xhigh'),
-    layered HTTP 400 invalid_value / '客户端发来的请求格式有误' recovery (stateless sanitize ->
+* Custom / OpenAI relays: Proactive unsupported reasoning.effort mapping ('persistent' -> 'xhigh'),
+    layered HTTP 400 invalid_value / conversation-format recovery (stateless sanitize ->
     effort/tier fallback -> compacted retry), and nginx 503 / timeout retry.
 """
 
@@ -83,7 +83,7 @@ RESOURCE_MISMATCH_PATTERNS = (
     re.compile(r"too many images", re.IGNORECASE),
 )
 
-# 12zx.net / OpenAI relay invalid_value / conversation-format rejection patterns
+# OpenAI relay invalid_value / conversation-format rejection patterns
 INVALID_FORMAT_PATTERNS = (
     re.compile(r"客户端发来的请求格式有误"),
     re.compile(r"请升级客户端"),
@@ -341,7 +341,7 @@ def compact_conversation_turns(
 def normalize_provider_request_fields(payload: dict, provider: providers.ProviderSpec) -> Tuple[dict, list[str]]:
     """
     Apply known provider compatibility normalizations before the first upstream call
-    so guaranteed 400s (e.g. 'persistent' reasoning.effort on api.12zx.net) never waste a round-trip.
+    so guaranteed 400s (e.g. unsupported 'persistent' reasoning.effort) never waste a round-trip.
     """
     if not isinstance(payload, dict) or not provider.unsupported_efforts:
         return payload, []
@@ -360,7 +360,7 @@ def normalize_provider_request_fields(payload: dict, provider: providers.Provide
 def sanitize_responses_payload(payload: dict, *, drop_effort_tier: bool = False) -> dict:
     """
     Transform a stateful / provider-specific Responses API payload into a clean,
-    stateless payload tolerated across relays (AgentRouter, XingChi, 12zx.net).
+    stateless payload tolerated across OpenAI-compatible relays.
     """
     clean_data = copy.deepcopy(payload)
 
@@ -761,7 +761,7 @@ async def handle_responses(request: Request, provider: Optional[providers.Provid
     raw_input = orig_json.get("input", []) if isinstance(orig_json, dict) else []
     active_payload = copy.deepcopy(orig_json) if isinstance(orig_json, dict) else {}
 
-    # 1. Proactive provider compatibility normalization (e.g. 12zx effort=persistent -> xhigh)
+    # 1. Proactive provider compatibility normalization (e.g. unsupported effort=persistent -> xhigh)
     active_payload, normalized_fields = normalize_provider_request_fields(active_payload, spec)
     if normalized_fields:
         claude_engine.log(f"normalized compatibility fields ({', '.join(normalized_fields)})  [{spec.id} · codex]")

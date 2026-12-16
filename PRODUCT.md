@@ -16,7 +16,7 @@ Local AI infrastructure and agent-harness operator running multi-worker Hangar, 
 
 ## Product Purpose
 
-Give the operator an authoritative, live operations workbench for `Universal AI Proxy` (`127.0.0.1:8788`) that surfaces per-provider upstream health, failure causes (`400`/`429`/`5xx`), automatic recovery counts, and live model availability across **XingChi**, **AgentRouter**, and **12zx (GPT)** on the first screen.
+Give the operator an authoritative, live operations workbench for `Universal AI Proxy` (`127.0.0.1:8788`) that surfaces per-provider upstream health, failure causes (`400`/`429`/`5xx`), automatic recovery counts, and live model availability across **XingChi**, **AgentRouter**, and custom relays on the first screen.
 
 ## Positioning
 
@@ -26,7 +26,7 @@ A local multi-provider AI gateway console built specifically for unstable third-
 
 - Runs on `http://127.0.0.1:8788/_ui` beside terminal/Hangar workspaces (1440px+ desktop primary, responsive down to 390px mobile).
 - Reads strictly structural metadata from local proxy endpoints: `/_health`, `/_stats`, `/_providers`, `/_recovery`, `/_events`, `/_models?provider=<id>`.
-- Providers currently managed: `xingchi` (`https://api.xingchiapi.com`, `/p/xingchi`), `agentrouter` (`https://agentrouter.org`, `/p/agentrouter`), and `12zx` (`https://api.12zx.net`, `/p/12zx` or `/p/gpt`).
+- Providers currently managed: `xingchi` (`https://api.xingchiapi.com`, `/p/xingchi`), `agentrouter` (`https://agentrouter.org`, `/p/agentrouter`), plus any custom relay via `PROVIDERS_JSON`.
 
 ## Capabilities and Constraints
 

@@ -2,7 +2,7 @@
 providers.py -- Provider registry and request routing for the Universal Proxy.
 
 Routes each incoming request to its upstream provider by:
-  1. Path prefix: ``/p/<provider>/...`` (aliases such as ``gpt`` -> ``12zx``)
+  1. Path prefix: ``/p/<provider>/...`` (aliases such as ``xc`` -> ``xingchi``)
   2. Request headers: ``X-Proxy-Upstream`` (explicit https/http base URL) or
      ``X-Proxy-Provider`` (registered provider ID or alias)
   3. Default provider (``DEFAULT_PROVIDER``, defaults to ``xingchi``)
@@ -124,19 +124,6 @@ def build_registry() -> tuple[dict[str, ProviderSpec], dict[str, str], dict[str,
             fallback_models=(
                 {"id": "gpt-6-astra", "object": "model", "context_window": 272000},
                 {"id": "gpt-6.2-sol", "object": "model", "context_window": 272000},
-            ),
-        ),
-        _make_provider(
-            id="12zx",
-            label="12zx (GPT)",
-            upstream=os.environ.get("ZX12_UPSTREAM", "https://api.12zx.net"),
-            aliases=("gpt", "gpt-12zx", "zx12"),
-            env_keys=("ZX12_API_KEY", "GPT_API_KEY"),
-            catalog_files=("custom-models.json",),
-            # Confirmed live: api.12zx.net rejects reasoning.effort='persistent' with HTTP 400 invalid_value.
-            unsupported_efforts={"persistent": "xhigh"},
-            fallback_models=(
-                {"id": "gpt-6.3-astra", "object": "model", "context_window": 1048576},
             ),
         ),
     ]

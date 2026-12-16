@@ -52,7 +52,7 @@ $settings.Hidden = $true
 
 Register-ScheduledTask -TaskName $TaskName `
     -Action $action -Trigger $trigger -Principal $principal -Settings $settings `
-    -Description "Singular Universal AI Proxy (XingChi + AgentRouter + 12zx/GPT) on port $Port (loopback only)." `
+    -Description "Singular Universal AI Proxy (XingChi + AgentRouter + custom relays) on port $Port (loopback only)." `
     -Force | Out-Null
 
 $stored = Get-ScheduledTask -TaskName $TaskName -ErrorAction Stop

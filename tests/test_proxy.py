@@ -69,10 +69,14 @@ def _valid_claude_sse(text: str = "ok") -> list[bytes]:
 
 
 @pytest.fixture(autouse=True)
-def _reset_state() -> None:
+def _reset_state():
     ce.reset_cooldown_state()
     xe.reset_models_cache_for_tests()
     md._reset_cache_for_tests()
+    p._PROVIDER_METRICS.clear()
+    providers.rebuild_registry()
+    yield
+    providers.rebuild_registry()
 
 
 def test_unified_health_providers_and_stats() -> None:
@@ -83,7 +87,8 @@ def test_unified_health_providers_and_stats() -> None:
     assert d["proxy"] == "universal-proxy"
     assert d["model_fallback"] is False
     pids = {item["id"] for item in d["providers"]}
-    assert {"xingchi", "agentrouter", "12zx"} <= pids
+    assert {"xingchi", "agentrouter"} <= pids
+    assert "12zx" not in pids
 
     pr = client.get("/_providers")
     assert pr.status_code == 200
@@ -118,12 +123,12 @@ def test_multi_provider_prefix_and_header_routing(monkeypatch: pytest.MonkeyPatc
     assert fake_cl.requests[0]["url"] == "https://agentrouter.org/v1/messages"
 
     r2 = client.post(
-        "/p/gpt/v1/responses",
-        headers={"authorization": "Bearer sk-gpt"},
+        "/p/xingchi/v1/responses",
+        headers={"authorization": "Bearer sk-xc"},
         json={"model": "gpt-6.3-astra", "input": [], "stream": True},
     )
     assert r2.status_code == 200
-    assert fake_codex.requests[0]["url"] == "https://api.12zx.net/v1/responses"
+    assert fake_codex.requests[0]["url"] == "https://api.xingchiapi.com/v1/responses"
 
     r3 = client.post(
         "/v1/responses",
@@ -164,9 +169,15 @@ def test_claude_messages_502_recovery_and_turn_compaction(monkeypatch: pytest.Mo
     assert sum(1 for m in sent["messages"] if m["role"] == "assistant") <= 2
 
 
-def test_12zx_persistent_effort_normalized_and_400_format_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_custom_relay_effort_normalized_and_400_format_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(xe, "RETRY_DELAY_MS", 1)
     monkeypatch.setattr(ce, "BACKOFF_BASE_MS", 1)
+    monkeypatch.setenv(
+        "PROVIDERS_JSON",
+        json.dumps({"myrelay": {"upstream": "https://relay.example.com", "unsupported_efforts": {"persistent": "xhigh"}}}),
+    )
+    providers.rebuild_registry()
+
     bad_400 = json.dumps({
         "error": {
             "code": "invalid_value",
@@ -182,8 +193,8 @@ def test_12zx_persistent_effort_normalized_and_400_format_recovery(monkeypatch: 
     monkeypatch.setattr(xe, "_HTTP_CLIENT", fake)
 
     r = TestClient(p.app).post(
-        "/p/12zx/v1/responses",
-        headers={"authorization": "Bearer sk-12zx-test"},
+        "/p/myrelay/v1/responses",
+        headers={"authorization": "Bearer sk-relay-test"},
         json={
             "model": "gpt-6.3-astra",
             "previous_response_id": "resp_stale",
@@ -204,7 +215,7 @@ def test_12zx_persistent_effort_normalized_and_400_format_recovery(monkeypatch: 
     first_sent = json.loads(fake.requests[0]["body"])
     assert first_sent["reasoning"]["effort"] == "xhigh"
     low_hdrs = [k.lower() for k in fake.requests[0]["headers"]]
-    assert len(low_hdrs) == len(set(low_hdrs)), "Duplicate case-variant headers trigger Cloudflare 400"
+    assert len(low_hdrs) == len(set(low_hdrs)), "Duplicate case-variant headers trigger relay 400"
 
     retry_sent = json.loads(fake.requests[1]["body"])
     assert "previous_response_id" not in retry_sent
@@ -212,7 +223,7 @@ def test_12zx_persistent_effort_normalized_and_400_format_recovery(monkeypatch: 
     assert all("id" not in item for item in retry_sent["input"])
 
 
-def test_12zx_nginx_503_and_agentrouter_resource_mismatch(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_nginx_503_and_agentrouter_resource_mismatch(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(xe, "RETRY_DELAY_MS", 1)
     monkeypatch.setattr(ce, "BACKOFF_BASE_MS", 1)
     monkeypatch.setattr(ce, "FIVE_XX_COOLDOWN_S", 0.0)
@@ -275,7 +286,7 @@ def test_codex_precommit_empty_stream_retries_then_succeeds(monkeypatch: pytest.
         (200, {"content-type": "text/event-stream"}, [ok_sse]),
     ])
     monkeypatch.setattr(xe, "_HTTP_CLIENT", fake)
-    r = TestClient(p.app).post("/p/12zx/v1/responses", json={"model": "gpt-6.3-astra", "input": [], "stream": True})
+    r = TestClient(p.app).post("/p/agentrouter/v1/responses", json={"model": "gpt-6.3-astra", "input": [], "stream": True})
     assert r.status_code == 200
     assert b"response.completed" in r.content
     assert len(fake.requests) == 2
@@ -291,7 +302,7 @@ def test_codex_ui_serves_panel_html() -> None:
 
 def test_models_route_dispatches_and_discovery_tracks_health(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(md.Path, "home", lambda: tmp_path)
-    monkeypatch.setenv("ZX12_API_KEY", "sk-12zx-discovery-secret")
+    monkeypatch.setattr(md, "_collect_credentials", lambda spec: [("env:XINGCHI_API", "sk-xc-discovery-secret")])
     monkeypatch.setattr(md, "_read_local_catalog", lambda *a, **k: {})
 
     fake_disc = _FakeClient([
@@ -300,10 +311,10 @@ def test_models_route_dispatches_and_discovery_tracks_health(monkeypatch: pytest
     monkeypatch.setattr(ce, "_SHARED_CLIENT", fake_disc)
 
     client = TestClient(p.app)
-    m1 = client.get("/_models?provider=12zx").json()
+    m1 = client.get("/_models?provider=xingchi").json()
     assert m1["status"] == "ok"
-    assert m1["provider"] == "12zx"
-    assert "sk-12zx-discovery-secret" not in json.dumps(m1)
+    assert m1["provider"] == "xingchi"
+    assert "sk-xc-discovery-secret" not in json.dumps(m1)
     assert m1["models"][0]["health_status"] == "listed"
 
     ok_sse = b'data: {"type":"response.created"}\n\ndata: {"type":"response.completed"}\n\n'
@@ -314,20 +325,20 @@ def test_models_route_dispatches_and_discovery_tracks_health(monkeypatch: pytest
     monkeypatch.setattr(xe, "_HTTP_CLIENT", fake_codex)
     monkeypatch.setattr(xe, "MAX_TRANSIENT_RETRIES", 0)
 
-    r_ok = client.post("/p/12zx/v1/responses", headers={"authorization": "Bearer sk-12zx-live"}, json={"model": "gpt-6.3-astra", "input": [], "stream": True})
+    r_ok = client.post("/p/xingchi/v1/responses", headers={"authorization": "Bearer sk-xc-live"}, json={"model": "gpt-6.3-astra", "input": [], "stream": True})
     assert r_ok.status_code == 200
-    assert client.get("/_models?provider=12zx").json()["models"][0]["health_status"] == "working"
-    prov_ok = {item["id"]: item for item in client.get("/_providers").json()["providers"]}["12zx"]
+    assert client.get("/_models?provider=xingchi").json()["models"][0]["health_status"] == "working"
+    prov_ok = {item["id"]: item for item in client.get("/_providers").json()["providers"]}["xingchi"]
     assert prov_ok["requests"] >= 1
     assert prov_ok["ok"] >= 1
-    assert "effort map + 400 recovery" in prov_ok["guards"]
+    assert "stateless 400 recovery" in prov_ok["guards"]
 
-    r_fail = client.post("/p/12zx/v1/responses", headers={"authorization": "Bearer sk-12zx-live"}, json={"model": "gpt-6.3-astra", "input": [], "stream": True})
+    r_fail = client.post("/p/xingchi/v1/responses", headers={"authorization": "Bearer sk-xc-live"}, json={"model": "gpt-6.3-astra", "input": [], "stream": True})
     assert r_fail.status_code == 503
-    outage = client.get("/_models?provider=12zx").json()
+    outage = client.get("/_models?provider=xingchi").json()
     assert outage["service_health"]["state"] == "down"
     assert outage["models"][0]["health_status"] == "down"
-    prov_fail = {item["id"]: item for item in client.get("/_providers").json()["providers"]}["12zx"]
+    prov_fail = {item["id"]: item for item in client.get("/_providers").json()["providers"]}["xingchi"]
     assert prov_fail["failed"] >= 1
     assert prov_fail["http_5xx"] >= 1
     assert len(prov_fail["recent_outcomes"]) >= 2
@@ -336,30 +347,30 @@ def test_models_route_dispatches_and_discovery_tracks_health(monkeypatch: pytest
 
 def test_models_discovery_503_retries_html_clean_and_verify(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(md.Path, "home", lambda: Path("/nonexistent-home-dir"))
-    monkeypatch.setenv("ZX12_API_KEY", "sk-12zx-verify")
+    monkeypatch.setattr(md, "_collect_credentials", lambda spec: [("env:AGENTROUTER_API_KEY", "sk-ar-verify")])
     monkeypatch.setattr(md, "_read_local_catalog", lambda *a, **k: {})
 
     fake_disc = _FakeClient([
         (503, {"content-type": "text/html"}, [b"<html><head><title>503 Service Temporarily Unavailable</title></head><body>nginx/1.28.3</body></html>"]),
         (503, {"content-type": "text/html"}, [b"<html><body>503 Service Temporarily Unavailable</body></html>"]),
-        (200, {"content-type": "application/json"}, [b'{"data":[{"id":"gpt-6.3-astra"}]}']),
+        (200, {"content-type": "application/json"}, [b'{"data":[{"id":"gpt-6.2-sol"}]}']),
     ])
     monkeypatch.setattr(ce, "_SHARED_CLIENT", fake_disc)
 
     client = TestClient(p.app)
-    res = client.get("/_models?provider=12zx").json()
+    res = client.get("/_models?provider=agentrouter").json()
     assert res["status"] == "ok"
-    assert res["models"][0]["id"] == "gpt-6.3-astra"
+    assert res["models"][0]["id"] == "gpt-6.2-sol"
     assert len(fake_disc.requests) == 3
 
     ok_sse = b'data: {"type":"response.created"}\n\ndata: {"type":"response.completed"}\n\n'
     fake_verify = _FakeClient([(200, {"content-type": "text/event-stream"}, [ok_sse])])
     monkeypatch.setattr(xe, "_HTTP_CLIENT", fake_verify)
-    vres = client.post("/_models/verify", json={"provider": "12zx", "model": "gpt-6.3-astra"})
+    vres = client.post("/_models/verify", json={"provider": "agentrouter", "model": "gpt-6.2-sol"})
     assert vres.status_code == 200
     assert vres.json()["ok"] is True
     assert fake_verify.requests[0]["headers"].get("user-agent") == "codex_cli_rs/0.150.0"
-    assert client.get("/_models?provider=12zx").json()["models"][0]["health_status"] == "working"
+    assert client.get("/_models?provider=agentrouter").json()["models"][0]["health_status"] == "working"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows transport cleanup")

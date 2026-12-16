@@ -1,6 +1,6 @@
 # Universal AI Proxy
 
-Singular local loopback compatibility and resilience proxy (`http://127.0.0.1:8788`), unifying **XingChi**, **AgentRouter**, **12zx (GPT)**, and custom providers for both **Claude Code** (`/v1/messages`) and **Codex** (`/v1/responses`, `/v1/models`) in one process and telemetry dashboard.
+Singular local loopback compatibility and resilience proxy (`http://127.0.0.1:8788`), unifying **XingChi**, **AgentRouter**, and custom providers for both **Claude Code** (`/v1/messages`) and **Codex** (`/v1/responses`, `/v1/models`) in one process and telemetry dashboard.
 
 ## Built-in Providers & Routing
 
@@ -10,14 +10,13 @@ Route requests by path prefix `/p/<provider>/...`, `X-Proxy-Provider` / `X-Proxy
 |---|---|---|---|
 | `xingchi` (default) | `xc` | `/p/xingchi/v1` | `https://api.xingchiapi.com` |
 | `agentrouter` | `ar` | `/p/agentrouter/v1` | `https://agentrouter.org` |
-| `12zx` | `gpt`, `gpt-12zx`, `zx12` | `/p/12zx/v1` (or `/p/gpt/v1`) | `https://api.12zx.net` |
 
 Additional providers can be configured dynamically via `PROVIDERS_JSON` in `.env` or per-request with `X-Proxy-Upstream: https://...`.
 
 ## Features
 
 - **Codex (`/v1/responses`, `/v1/models`)**
-  - **12zx / GPT `HTTP 400 invalid_value` prevention & recovery**: proactively maps unsupported `reasoning.effort = "persistent"` to `"xhigh"`, and runs progressive stateless fallback stages (`sanitize_responses_payload` -> drop `service_tier` & cap `effort` to `"high"` -> compacted turn retry) on `"客户端发来的请求格式有误"` / `"新开对话"` / `"invalid_value"` errors.
+  - **Relay `HTTP 400 invalid_value` prevention & recovery**: supports per-provider `unsupported_efforts` normalization (e.g. `reasoning.effort = "persistent"` to `"xhigh"` via `PROVIDERS_JSON`), and runs progressive stateless fallback stages (`sanitize_responses_payload` -> drop `service_tier` & cap `effort` to `"high"` -> compacted turn retry) on conversation-format / `"invalid_value"` errors.
   - **AgentRouter cross-resource mismatch recovery**: strips `previous_response_id`, server-minted item IDs, and un-decryptable reasoning tokens on Azure/OpenAI `400` resource-mismatch errors.
   - **XingChi turn compaction & strict stream verification**: collapses history above `50` assistant turns (preserving tool pairs and latest user prompt), reactively compacts on turn-limit errors, and requires `response.completed` before marking a stream clean.
   - **Gateway outage & rate-limit resilience**: pre-commit SSE priming, per-provider anti-stampede cooldown + launch stagger, bounded retries on `429`/`502`/`503`/`504`/transport drops, historical image pruning (`35`), and `300s` cached `/v1/models` with `~/.codex/custom-models.json` overlay.
@@ -35,9 +34,9 @@ Copy-Item .env.example .env
 ```
 
 Point clients or CC Switch provider base URLs at `http://127.0.0.1:8788`:
-- **12zx / GPT (Codex / CC Switch)**: `http://127.0.0.1:8788/p/12zx/v1`
 - **XingChi (Claude / Codex)**: `http://127.0.0.1:8788/p/xingchi/v1` (or `http://127.0.0.1:8788`)
 - **AgentRouter (Claude / Codex)**: `http://127.0.0.1:8788/p/agentrouter/v1`
+- **Custom relays via `PROVIDERS_JSON`**: `http://127.0.0.1:8788/p/<id>/v1`
 
 ## Running & Tests
 

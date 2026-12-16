@@ -4,8 +4,7 @@ over Claude Code (/v1/messages) and Codex (/v1/responses, /v1/models).
 
 Routing:
   * Path-prefixed:  /p/<provider>/v1/...  (e.g. /p/xingchi/v1/responses,
-                                                /p/agentrouter/v1/messages,
-                                                /p/12zx/v1/responses)
+                                                /p/agentrouter/v1/messages)
   * Header-based:   X-Proxy-Provider: <name> or X-Proxy-Upstream: https://...
   * Unprefixed:     /v1/... routes to DEFAULT_PROVIDER (default: xingchi)
 """
