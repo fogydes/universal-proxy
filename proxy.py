@@ -63,6 +63,51 @@ _CODEX_HTTP: dict[str, int] = {
     "http_5xx": 0,
 }
 
+_PROVIDER_METRICS: dict[str, dict[str, Any]] = {}
+
+
+def _pstat(provider_id: str) -> dict[str, Any]:
+    key = (provider_id or "xingchi").lower()
+    st = _PROVIDER_METRICS.get(key)
+    if st is None:
+        st = {
+            "requests": 0,
+            "ok": 0,
+            "failed": 0,
+            "http_4xx": 0,
+            "http_5xx": 0,
+            "latencies_ms": [],
+            "recent_outcomes": [],
+        }
+        _PROVIDER_METRICS[key] = st
+    return st
+
+
+def _record_provider_hit(provider_id: str) -> None:
+    _pstat(provider_id)["requests"] += 1
+
+
+def _record_provider_done(provider_id: str, status_code: int, elapsed_s: float) -> None:
+    st = _pstat(provider_id)
+    ms = max(1, int(round(elapsed_s * 1000)))
+    lats = st["latencies_ms"]
+    lats.append(ms)
+    if len(lats) > 40:
+        del lats[: len(lats) - 40]
+    outcomes = st["recent_outcomes"]
+    if 200 <= status_code < 300:
+        st["ok"] += 1
+        outcomes.append({"ok": True, "ms": ms, "status": status_code})
+    else:
+        st["failed"] += 1
+        if 400 <= status_code < 500:
+            st["http_4xx"] += 1
+        elif status_code >= 500:
+            st["http_5xx"] += 1
+        outcomes.append({"ok": False, "ms": ms, "status": status_code})
+    if len(outcomes) > 24:
+        del outcomes[: len(outcomes) - 24]
+
 
 def _record_codex_duration(msg: str, elapsed_s: float) -> None:
     claude_engine.record_event(msg, seconds=elapsed_s)
@@ -77,6 +122,7 @@ def _record_codex_outcome(
 ) -> None:
     if model_discovery.observe_model_outcome(model, status_code, error_body, provider_id=provider_id):
         codex_engine.invalidate_models_cache(provider_id)
+    _record_provider_done(provider_id, status_code, elapsed_s)
     if 200 <= status_code < 300:
         _CODEX_HTTP["http_successful"] += 1
         _record_codex_duration(f"non-stream response OK ({elapsed_s:.1f}s)  [{provider_id} · codex]", elapsed_s)
@@ -138,16 +184,18 @@ def _wrap_codex_stream(
             claude_engine.record_event(f"post-commit stream interrupted ({type(exc).__name__})  [{provider_id} · codex]")
             raise
         finally:
+            elapsed = time.monotonic() - started_at
             if terminal == "response.completed":
-                elapsed = time.monotonic() - started_at
                 _CODEX_HTTP["http_successful"] += 1
                 codex_engine._STATS["successful_requests"] += 1
+                _record_provider_done(provider_id, 200, elapsed)
                 if model_discovery.observe_model_outcome(model, 200, provider_id=provider_id):
                     codex_engine.invalidate_models_cache(provider_id)
                 _record_codex_duration(f"stream complete: {frames} frames in {elapsed:.1f}s  [{provider_id} · codex]", elapsed)
             else:
                 _CODEX_HTTP["http_failed"] += 1
                 codex_engine._STATS["failed_requests"] += 1
+                _record_provider_done(provider_id, 502, elapsed)
                 if model_discovery.observe_model_outcome(model, 502, terminal or "disconnected", provider_id=provider_id):
                     codex_engine.invalidate_models_cache(provider_id)
                 claude_engine.record_event(f"stream failed ({terminal or 'disconnected'})  [{provider_id} · codex]")
@@ -189,6 +237,17 @@ def _provider_summary() -> list[dict[str, Any]]:
     out = []
     for pid, spec in providers.PROVIDERS.items():
         svc = model_discovery._service_health(pid)
+        pm = _pstat(pid)
+        lats = sorted(pm["latencies_ms"])
+        avg_ms = int(round(sum(lats) / len(lats))) if lats else None
+        p95_ms = lats[min(len(lats) - 1, int(len(lats) * 0.95))] if lats else None
+        guards = ["5xx retry", "SSE prime", "turn compact"]
+        if spec.unsupported_efforts:
+            guards.append("effort map + 400 recovery")
+        else:
+            guards.append("stateless 400 recovery")
+        if spec.static_dns_fallbacks:
+            guards.append("DNS fallback")
         out.append({
             "id": pid,
             "label": spec.label,
@@ -197,6 +256,16 @@ def _provider_summary() -> list[dict[str, Any]]:
             "default": pid == default_id,
             "health": svc.get("state", "unknown"),
             "last_status": svc.get("last_status"),
+            "last_error": svc.get("last_error") or "",
+            "requests": pm["requests"],
+            "ok": pm["ok"],
+            "failed": pm["failed"],
+            "http_4xx": pm["http_4xx"],
+            "http_5xx": pm["http_5xx"],
+            "avg_ms": avg_ms,
+            "p95_ms": p95_ms,
+            "recent_outcomes": list(pm["recent_outcomes"]),
+            "guards": guards,
         })
     return out
 
@@ -340,6 +409,7 @@ async def _dispatch(request: Request, raw_path: str) -> Response:
     if request.method.upper() == "POST" and low_norm in ("v1/responses", "responses"):
         model = model_discovery.extract_model_from_body(await request.body())
         _CODEX_HTTP["http_requests"] += 1
+        _record_provider_hit(spec.id)
         claude_engine.record_event(f"{request.method} /{norm_path} -> {spec.upstream_safe}/{norm_path}  [{spec.id} · codex]")
         started_at = time.monotonic()
         try:
@@ -348,12 +418,14 @@ async def _dispatch(request: Request, raw_path: str) -> Response:
             _CODEX_HTTP["http_failed"] += 1
             _CODEX_HTTP["http_5xx"] += 1
             codex_engine._STATS["failed_requests"] += 1
+            _record_provider_done(spec.id, 502, time.monotonic() - started_at)
             if model_discovery.observe_model_outcome(model, 502, type(exc).__name__, provider_id=spec.id):
                 codex_engine.invalidate_models_cache(spec.id)
             claude_engine.record_event(f"upstream connection failure ({type(exc).__name__})  [{spec.id} · codex]")
             return JSONResponse(status_code=502, content={"error": {"type": "upstream_connection_error", "message": type(exc).__name__}})
         except Exception as exc:
             _CODEX_HTTP["http_failed"] += 1
+            _record_provider_done(spec.id, 502, time.monotonic() - started_at)
             if model_discovery.observe_model_outcome(model, 502, type(exc).__name__, provider_id=spec.id):
                 codex_engine.invalidate_models_cache(spec.id)
             claude_engine.record_event(f"final failure ({type(exc).__name__})  [{spec.id} · codex]")
@@ -371,9 +443,13 @@ async def _dispatch(request: Request, raw_path: str) -> Response:
 
     is_messages = low_norm == "v1/messages"
     model = model_discovery.extract_model_from_body(await request.body()) if is_messages else ""
+    if is_messages:
+        _record_provider_hit(spec.id)
+    started_msg = time.monotonic()
     resp = await claude_engine.proxy(request, norm_path, provider=spec)
     if is_messages:
         err_body = getattr(resp, "body", b"") if resp.status_code >= 400 else b""
+        _record_provider_done(spec.id, resp.status_code, time.monotonic() - started_msg)
         if model_discovery.observe_model_outcome(model, resp.status_code, err_body, provider_id=spec.id):
             codex_engine.invalidate_models_cache(spec.id)
     return resp

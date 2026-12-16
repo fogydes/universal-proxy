@@ -317,12 +317,21 @@ def test_models_route_dispatches_and_discovery_tracks_health(monkeypatch: pytest
     r_ok = client.post("/p/12zx/v1/responses", headers={"authorization": "Bearer sk-12zx-live"}, json={"model": "gpt-6.3-astra", "input": [], "stream": True})
     assert r_ok.status_code == 200
     assert client.get("/_models?provider=12zx").json()["models"][0]["health_status"] == "working"
+    prov_ok = {item["id"]: item for item in client.get("/_providers").json()["providers"]}["12zx"]
+    assert prov_ok["requests"] >= 1
+    assert prov_ok["ok"] >= 1
+    assert "effort map + 400 recovery" in prov_ok["guards"]
 
     r_fail = client.post("/p/12zx/v1/responses", headers={"authorization": "Bearer sk-12zx-live"}, json={"model": "gpt-6.3-astra", "input": [], "stream": True})
     assert r_fail.status_code == 503
     outage = client.get("/_models?provider=12zx").json()
     assert outage["service_health"]["state"] == "down"
     assert outage["models"][0]["health_status"] == "down"
+    prov_fail = {item["id"]: item for item in client.get("/_providers").json()["providers"]}["12zx"]
+    assert prov_fail["failed"] >= 1
+    assert prov_fail["http_5xx"] >= 1
+    assert len(prov_fail["recent_outcomes"]) >= 2
+    assert prov_fail["last_error"]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows transport cleanup")

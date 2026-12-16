@@ -1,131 +1,190 @@
 <!doctype html>
 <!--
-  Operations console for Universal AI Proxy. Served by proxy.py at /_ui.
-
-  Constraints:
-    * Zero network fetches to third parties (no CDN, remote fonts, or icons).
-    * Reads only structural metadata from /_health, /_stats, /_recovery, /_events, and /_models.
+  Operations Console for Universal AI Proxy. Served by proxy.py at /_ui.
+  Strict constraints:
+    * Zero third-party network calls (no CDNs, remote fonts, or external icons).
+    * Reads structural metadata only from /_health, /_stats, /_providers, /_recovery, /_events, /_models.
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
-<title>Universal AI Proxy</title>
+<title>Universal AI Proxy — Gateway Console</title>
 <script>
   (function () {
     var q = new URLSearchParams(location.search).get("theme");
     var saved = null;
-    try { saved = localStorage.getItem("relay-theme"); } catch (e) { /* private mode */ }
+    try { saved = localStorage.getItem("uproxy-theme"); } catch (e) {}
     var theme = q === "light" || q === "dark" ? q : (saved === "light" ? "light" : "dark");
     document.documentElement.dataset.theme = theme;
   })();
 </script>
 <style>
   :root {
-    --bg:         #0b1117;
-    --panel:      #121a24;
-    --panel-2:    #0e151d;
-    --rule:       #243242;
-    --rule-soft:  #1a2533;
-    --ink:        #e4edf5;
-    --muted:      #94a6b8;
-    --faint:      #798c9f;
-    --accent:     #e2aa45;
-    --accent-bg:  rgba(226, 170, 69, .12);
-    --accent-bd:  #9b7124;
-    --good:       #5cc296;
-    --good-bd:    #2e7d5b;
-    --warn:       #e2aa45;
-    --warn-bd:    #9b7124;
-    --bad:        #f1745b;
-    --bad-bd:     #a83c28;
-    --ui:         system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    --mono:       ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
-    color-scheme: dark;
+    --bg:           #0b1120;
+    --bg-wash:      radial-gradient(1200px 420px at 18% -8%, rgba(56, 189, 248, 0.11), transparent 60%),
+                    radial-gradient(900px 360px at 86% -12%, rgba(99, 102, 241, 0.12), transparent 58%);
+    --surface:      #11192c;
+    --surface-2:    #162038;
+    --surface-3:    #0e1526;
+    --border:       #24324f;
+    --border-soft:  #1b263f;
+    --ink:          #edf2fa;
+    --ink-2:        #c4d0e3;
+    --muted:        #94a6c2;
+    --accent:       #38bdf8;
+    --accent-2:     #818cf8;
+    --accent-bg:    rgba(56, 189, 248, 0.13);
+    --accent-bd:    #0284c7;
+    --good:         #34d399;
+    --good-bg:      rgba(52, 211, 153, 0.12);
+    --good-bd:      #059669;
+    --warn:         #fbbf24;
+    --warn-bg:      rgba(251, 191, 36, 0.12);
+    --warn-bd:      #b45309;
+    --bad:          #fb7185;
+    --bad-bg:       rgba(251, 113, 133, 0.13);
+    --bad-bd:       #be123c;
+    --shadow:       0 10px 28px rgba(2, 6, 18, 0.42), 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+    --ui:           system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono:         ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+    color-scheme:   dark;
   }
 
   :root[data-theme="light"] {
-    --bg:         #edf2f7;
-    --panel:      #ffffff;
-    --panel-2:    #f5f8fb;
-    --rule:       #c8d6e3;
-    --rule-soft:  #dde6ef;
-    --ink:        #12202d;
-    --muted:      #475b6e;
-    --faint:      #586c80;
-    --accent:     #8a5600;
-    --accent-bg:  rgba(138, 86, 0, .09);
-    --accent-bd:  #b87c18;
-    --good:       #176946;
-    --good-bd:    #1e7c54;
-    --warn:       #8a5600;
-    --warn-bd:    #b87c18;
-    --bad:        #b72b15;
-    --bad-bd:     #c73a22;
-    color-scheme: light;
+    --bg:           #f1f5fb;
+    --bg-wash:      radial-gradient(1200px 420px at 16% -8%, rgba(37, 99, 235, 0.08), transparent 60%),
+                    radial-gradient(900px 360px at 88% -10%, rgba(14, 165, 233, 0.07), transparent 58%);
+    --surface:      #ffffff;
+    --surface-2:    #f7faff;
+    --surface-3:    #edf3fb;
+    --border:       #ced9ea;
+    --border-soft:  #e2eaf5;
+    --ink:          #0f172a;
+    --ink-2:        #1e293b;
+    --muted:        #475569;
+    --accent:       #0369a1;
+    --accent-2:     #4338ca;
+    --accent-bg:    rgba(3, 105, 161, 0.09);
+    --accent-bd:    #0284c7;
+    --good:         #047857;
+    --good-bg:      rgba(4, 120, 87, 0.09);
+    --good-bd:      #059669;
+    --warn:         #b45309;
+    --warn-bg:      rgba(180, 83, 9, 0.09);
+    --warn-bd:      #d97706;
+    --bad:          #be123c;
+    --bad-bg:       rgba(190, 18, 60, 0.09);
+    --bad-bd:       #e11d48;
+    --shadow:       0 4px 18px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    color-scheme:   light;
   }
 
   *, *::before, *::after { box-sizing: border-box; }
-
   ::selection { background: var(--accent-bg); color: var(--ink); }
 
   *::-webkit-scrollbar { width: 8px; height: 8px; }
-  *::-webkit-scrollbar-track { background: var(--panel-2); }
-  *::-webkit-scrollbar-thumb { background: var(--rule); border-radius: 4px; }
-  *::-webkit-scrollbar-thumb:hover { background: var(--faint); }
+  *::-webkit-scrollbar-track { background: var(--surface-3); }
+  *::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+  *::-webkit-scrollbar-thumb:hover { background: var(--muted); }
 
   body {
     margin: 0;
-    padding: 24px 20px 56px;
-    background: var(--bg);
+    min-height: 100vh;
+    background-color: var(--bg);
+    background-image: var(--bg-wash);
+    background-attachment: fixed;
     color: var(--ink);
     font: 13px/1.5 var(--ui);
     -webkit-font-smoothing: antialiased;
   }
 
-  .num, code, kbd, .mono {
-    font-family: var(--mono);
-    font-variant-numeric: tabular-nums;
+  .mono, code, kbd { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  /* ---------- Top Header Bar ---------- */
+
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 2px 14px rgba(2, 6, 23, 0.14);
   }
-
-  .sheet { max-width: 1140px; margin: 0 auto; }
-
-  /* ---------- Header nameplate ---------- */
-
-  .plate {
+  .topbar-inner {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 12px 24px;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 14px 24px;
-    padding: 14px 18px;
-    border: 1px solid var(--rule);
-    background: var(--panel);
+    gap: 12px 20px;
   }
-  .plate-title { display: flex; flex-direction: column; gap: 2px; margin-right: auto; }
-  .plate h1 {
+  .brand { display: flex; align-items: center; gap: 12px; margin-right: auto; }
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    background: var(--accent-bg);
+    border: 1px solid var(--accent-bd);
+    display: grid;
+    place-items: center;
+    color: var(--accent);
+    flex: none;
+  }
+  .brand-text h1 {
     margin: 0;
     font-size: 18px;
-    font-weight: 600;
-    letter-spacing: .03em;
+    font-weight: 700;
+    letter-spacing: -0.015em;
     color: var(--ink);
+    line-height: 1.2;
   }
-  .plate .sub { font-size: 12px; color: var(--muted); }
+  .brand-sub {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--muted);
+  }
 
-  .meta-strip { display: flex; flex-wrap: wrap; gap: 12px 22px; margin: 0; }
-  .meta-strip div.f { display: flex; flex-direction: column; gap: 2px; }
-  .meta-strip dt {
-    font-size: 11px;
-    font-weight: 500;
-    letter-spacing: .06em;
-    text-transform: uppercase;
-    color: var(--faint);
+  .copy-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--surface-3);
+    color: var(--ink-2);
+    font: 12px/1.3 var(--mono);
+    cursor: pointer;
+    transition: border-color 150ms ease, color 150ms ease;
   }
-  .meta-strip dd {
+  .copy-chip:hover { border-color: var(--accent-bd); color: var(--accent); }
+
+  .top-telemetry {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px 22px;
+  }
+  .top-stat { display: flex; flex-direction: column; gap: 1px; }
+  .top-stat dt {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    color: var(--muted);
+  }
+  .top-stat dd {
     margin: 0;
-    font-size: 13px;
     font-family: var(--mono);
     font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    font-weight: 600;
     color: var(--ink);
   }
 
@@ -133,888 +192,816 @@
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    font-family: var(--ui);
-    font-weight: 500;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink);
   }
-  .status-dot {
+  .status-pill .dot {
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: var(--faint);
-    transition: background-color 180ms ease;
+    background: var(--accent);
   }
-  body.live .status-dot { background: var(--good); }
-  body.idle .status-dot { background: var(--accent); }
-  body.offline .status-dot { background: var(--bad); }
+  .status-pill.ok { border-color: var(--good-bd); background: var(--good-bg); color: var(--good); }
+  .status-pill.ok .dot { background: var(--good); }
+  .status-pill.warn { border-color: var(--warn-bd); background: var(--warn-bg); color: var(--warn); }
+  .status-pill.warn .dot { background: var(--warn); }
+  .status-pill.bad { border-color: var(--bad-bd); background: var(--bad-bg); color: var(--bad); }
+  .status-pill.bad .dot { background: var(--bad); }
 
-  /* ---------- Offline banner ---------- */
+  .top-actions { display: flex; align-items: center; gap: 8px; }
 
-  .alarm {
-    display: none;
-    border: 1px solid var(--bad-bd);
-    border-top: 0;
-    background: var(--panel);
-    padding: 14px 18px;
+  /* ---------- Shared Controls ---------- */
+
+  button, select, input[type="search"] {
+    font: 500 12px/1.2 var(--ui);
+    min-height: 30px;
+    padding: 5px 11px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--ink-2);
+    transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
   }
-  body.offline .alarm { display: block; }
-  body.offline .relay, body.offline .panels, body.offline .wide { opacity: .45; }
-  .alarm p { margin: 0; font-size: 13px; line-height: 1.55; max-width: 72ch; }
-  .alarm strong { color: var(--bad); text-transform: uppercase; font-size: 12px; letter-spacing: .06em; margin-right: 6px; }
-  .alarm code { font-size: 12px; color: var(--accent); background: var(--panel-2); padding: 2px 6px; border: 1px solid var(--rule-soft); }
-
-  /* ---------- Transport + Provider strip ---------- */
-
-  .relay {
-    border: 1px solid var(--rule);
-    border-top: 0;
-    background: var(--panel-2);
-    padding: 18px;
-  }
-
-  .hops { display: flex; align-items: center; gap: 14px; }
-  .hop { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .hop b { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--ink); }
-  .hop span { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
-  .hop.here b { color: var(--accent); }
-  .hop:last-child { text-align: right; }
-
-  .rail {
-    flex: 1 1 48px;
-    height: 2px;
-    border-top: 1px dashed var(--rule);
-    transition: border-color 180ms ease;
-  }
-  body.live .rail { border-top-style: solid; border-color: var(--good-bd); }
-
-  .provider-bar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 14px;
-  }
-  .provider-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 5px 10px;
-    background: var(--panel);
-    border: 1px solid var(--rule);
-    color: var(--muted);
-    font: 12px/1.3 var(--mono);
-    cursor: pointer;
-    transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease;
-  }
-  .provider-chip:hover { color: var(--ink); border-color: var(--faint); }
-  .provider-chip[aria-pressed="true"] {
-    color: var(--ink);
-    border-color: var(--accent-bd);
-    background: var(--accent-bg);
-  }
-  .chip-state { font-family: var(--ui); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
-  .chip-state.up { color: var(--good); }
-  .chip-state.down { color: var(--bad); }
-  .chip-state.unknown { color: var(--faint); }
-
-  /* ---------- Latency & failure trace ---------- */
-
-  .trace-wrap {
-    margin-top: 16px;
-    border: 1px solid var(--rule);
-    background: var(--panel);
-    padding: 20px 16px 10px;
-  }
-  .trace {
-    position: relative;
-    height: 124px;
-  }
-  .trace .guide { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--rule-soft); }
-  .trace .guide span {
-    position: absolute;
-    left: 2px;
-    top: -15px;
-    font-family: var(--mono);
-    font-size: 11px;
-    color: var(--muted);
-  }
-  .trace .base { position: absolute; left: 0; right: 0; border-top: 1px solid var(--rule); }
-  .trace .tick { position: absolute; width: 4px; border-radius: 1px; }
-  .trace .tick.up { background: var(--good); }
-  .trace .tick.replay { background: var(--warn); }
-  .trace .tick.down { background: var(--bad); }
-  .trace .tick.hold { background: var(--faint); }
-  .trace .empty {
-    position: absolute;
-    inset: auto 0 42%;
-    text-align: center;
-    color: var(--faint);
-    font-size: 12px;
-  }
-
-  .axis {
-    display: flex;
-    justify-content: space-between;
-    margin-top: 8px;
-    font-family: var(--mono);
-    font-size: 11px;
-    color: var(--faint);
-  }
-
-  .tallies {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 18px 28px;
-    margin-top: 16px;
-    padding-top: 14px;
-    border-top: 1px solid var(--rule);
-  }
-  .tally { display: flex; flex-direction: column; gap: 3px; }
-  .tally b { font-family: var(--mono); font-size: 24px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; color: var(--ink); }
-  .tally span { font-size: 11px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
-  .tally.bad b { color: var(--bad); }
-  .tally.warn b { color: var(--warn); }
-  .tally.zero b { color: var(--muted); }
-  .tallies .rate { margin-left: auto; align-self: flex-end; font-size: 12px; color: var(--muted); }
-
-  /* ---------- Metric panels ---------- */
-
-  .panels {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-    gap: 14px;
-    margin-top: 14px;
-  }
-  .panel { border: 1px solid var(--rule); background: var(--panel); padding: 16px 18px; align-self: start; }
-  .panel > h2 {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-    margin: 0 0 12px;
-    font-size: 12px;
-    font-weight: 600;
-    letter-spacing: .08em;
-    text-transform: uppercase;
-    color: var(--muted);
-  }
-  .panel > h2::after { content: ""; flex: 1; min-width: 16px; border-top: 1px solid var(--rule-soft); }
-  .wide { margin-top: 14px; }
-
-  .m { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; font-size: 13px; }
-  .m .k { color: var(--muted); white-space: nowrap; }
-  .m .lead { flex: 1; border-bottom: 1px dotted var(--rule); transform: translateY(-4px); min-width: 12px; }
-  .m .v { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); }
-  .m.zero .k, .m.zero .v { color: var(--faint); }
-  .m.hit .v { color: var(--bad); font-weight: 600; }
-  .m.good .v { color: var(--good); font-weight: 600; }
-  .m.note .v { color: var(--warn); font-weight: 600; }
-
-  /* ---------- Controls ---------- */
-
-  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; order: 1; }
-
-  button, .provider-select, .model-search {
-    font: 12px/1.2 var(--ui);
-    min-height: 28px;
-    padding: 4px 10px;
-    border: 1px solid var(--rule);
-    background: var(--panel-2);
-    color: var(--muted);
-    transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease;
-  }
-  button { cursor: pointer; font-weight: 500; }
-  button:hover { color: var(--ink); border-color: var(--faint); }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent-bd); color: var(--ink); }
   button:active { transform: translateY(1px); }
-  button[aria-pressed="true"] {
-    color: var(--accent);
-    border-color: var(--accent-bd);
+  button.primary {
     background: var(--accent-bg);
+    border-color: var(--accent-bd);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  button[aria-pressed="true"] {
+    background: var(--accent-bg);
+    border-color: var(--accent-bd);
+    color: var(--accent);
+    font-weight: 600;
   }
   button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
+  select { color: var(--ink); cursor: pointer; }
+  input[type="search"] { color: var(--ink); background: var(--surface-3); }
+  input[type="search"]::placeholder { color: var(--muted); opacity: 0.9; }
 
-  .provider-select { color: var(--ink); cursor: pointer; font-weight: 500; }
-  .model-search { color: var(--ink); width: 175px; }
-  .model-search::placeholder { color: var(--faint); opacity: 1; }
-  .model-search:focus { border-color: var(--accent-bd); }
+  /* ---------- Main Canvas ---------- */
 
-  /* ---------- Model discovery ---------- */
-
-  #modelsPanel > h2 { margin-bottom: 10px; }
-  .models-meta { font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
-
-  .models-note {
-    margin: 0 0 10px;
-    padding: 9px 12px;
-    border: 1px solid var(--warn-bd);
-    background: var(--panel-2);
-    color: var(--warn);
-    font-size: 12.5px;
-    word-break: break-word;
+  .page {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 20px 24px 48px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
   }
-  .models-note.err { border-color: var(--bad-bd); color: var(--bad); }
 
-  .models-list {
-    max-height: 268px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    border-top: 1px solid var(--rule);
+  .offline-alert {
+    display: none;
+    padding: 14px 18px;
+    border-radius: 10px;
+    border: 1px solid var(--bad-bd);
+    background: var(--bad-bg);
+    color: var(--ink);
   }
-  .model-row {
+  body.offline .offline-alert { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  body.offline .section-dim { opacity: 0.5; }
+  .offline-alert strong { color: var(--bad); margin-right: 8px; }
+  .offline-alert code { padding: 2px 6px; border-radius: 4px; background: var(--surface); border: 1px solid var(--border); color: var(--accent); }
+
+  .sec-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin-bottom: 10px;
+  }
+  .sec-head h2 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: .01em;
+    color: var(--ink);
+  }
+  .sec-head .hint { font-size: 12px; color: var(--muted); }
+
+  /* ---------- Provider Gateway Cards ---------- */
+
+  .provider-grid {
     display: grid;
-    grid-template-columns: minmax(190px, 1.4fr) 1fr auto;
-    align-items: center;
-    gap: 8px 14px;
-    padding: 8px 4px;
-    border-bottom: 1px solid var(--rule-soft);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
   }
-  .model-row:last-child { border-bottom: 0; }
-  .model-id-wrap { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-  .model-id { font-family: var(--mono); font-weight: 600; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
-  .model-sub { color: var(--faint); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .model-caps { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .pcard {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transition: border-color 160ms ease;
+  }
+  .pcard.selected { border-color: var(--accent-bd); }
+  .pcard-top {
+    padding: 14px 16px 12px;
+    border-bottom: 1px solid var(--border-soft);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    background: var(--surface-2);
+  }
+  .pcard-top.is-up { background: linear-gradient(135deg, var(--good-bg), var(--surface-2) 60%); }
+  .pcard-top.is-down { background: linear-gradient(135deg, var(--bad-bg), var(--surface-2) 65%); }
+  .pcard-top.is-warn { background: linear-gradient(135deg, var(--warn-bg), var(--surface-2) 65%); }
 
-  .pill {
-    display: inline-block;
-    padding: 2px 7px;
-    border: 1px solid var(--rule);
+  .pcard-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .pcard-host {
+    margin-top: 3px;
     font-family: var(--mono);
-    font-size: 11px;
-    letter-spacing: .04em;
-    text-transform: uppercase;
+    font-size: 12px;
     color: var(--muted);
   }
-  .pill.live { color: var(--good); border-color: var(--good-bd); }
-  .pill.bad { color: var(--bad); border-color: var(--bad-bd); }
-  .pill.warn { color: var(--warn); border-color: var(--warn-bd); }
-  .pill.cat { color: var(--faint); }
-
-  .model-actions { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
-  .copy-btn { min-height: 24px; padding: 2px 9px; font-size: 11px; }
-  .copy-btn.copied { color: var(--good); border-color: var(--good-bd); }
-  .models-list .empty { color: var(--faint); padding: 12px 4px; font-size: 12.5px; }
-
-  /* ---------- Recovery ---------- */
-
-  .badge {
-    display: inline-block;
+  .state-badge {
     padding: 3px 9px;
-    border: 1px solid var(--good-bd);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: .08em;
-    text-transform: uppercase;
-    color: var(--good);
-  }
-  .badge.bad { color: var(--bad); border-color: var(--bad-bd); }
-  .badge.idle { color: var(--muted); border-color: var(--rule); }
-
-  .slots { display: flex; gap: 3px; margin: 12px 0 8px; }
-  .slots i { width: 100%; max-width: 14px; height: 10px; background: var(--rule-soft); border: 1px solid var(--rule); }
-  .slots i.on { background: var(--accent); border-color: var(--accent-bd); }
-
-  .prose { font-size: 13px; line-height: 1.6; color: var(--ink); max-width: 72ch; margin: 10px 0 0; }
-  .prose code { font-size: 12px; color: var(--accent); background: var(--panel-2); padding: 1px 5px; }
-  .fineprint { font-size: 12px; color: var(--faint); max-width: 72ch; margin: 10px 0 0; }
-  .recovery-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 26px; }
-
-  /* ---------- Live event feed ---------- */
-
-  #feed > h2 { margin-bottom: 10px; }
-  .feed {
-    height: 264px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    border-top: 1px solid var(--rule);
-    padding: 10px 4px 4px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
     font-family: var(--mono);
-    font-size: 12.5px;
-    mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: var(--muted);
   }
-  .row { display: flex; gap: 10px; padding: 2px 0; align-items: baseline; }
-  .row .t { color: var(--faint); flex: none; }
-  .row .g { flex: none; width: 1.1em; text-align: center; color: var(--muted); }
-  .row .x { word-break: break-word; color: var(--muted); }
-  .row.request .g, .row.request .x { color: var(--ink); }
-  .row.ok .g { color: var(--good); }
-  .row.warn .g, .row.warn .x { color: var(--warn); }
-  .row.fail .g, .row.fail .x { color: var(--bad); }
-  .feed .empty { font-family: var(--ui); color: var(--faint); padding: 8px 0; font-size: 12.5px; }
+  .state-badge.up { border-color: var(--good-bd); color: var(--good); background: var(--good-bg); }
+  .state-badge.down { border-color: var(--bad-bd); color: var(--bad); background: var(--bad-bg); }
+  .state-badge.warn { border-color: var(--warn-bd); color: var(--warn); background: var(--warn-bg); }
+
+  .pcard-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; flex: 1; }
+
+  .route-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .pcard-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--surface-3);
+    border: 1px solid var(--border-soft);
+  }
+  .pm-item span { display: block; font-size: 11px; color: var(--muted); }
+  .pm-item b {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .pm-item b.good { color: var(--good); }
+  .pm-item b.bad { color: var(--bad); }
+  .pm-item b.warn { color: var(--warn); }
+
+  .pulse-strip {
+    display: grid;
+    grid-template-columns: repeat(24, 1fr);
+    gap: 3px;
+    height: 18px;
+    align-items: end;
+  }
+  .pulse-bar {
+    height: 100%;
+    border-radius: 2px;
+    background: var(--surface-3);
+    border: 1px solid var(--border-soft);
+  }
+  .pulse-bar.ok { background: var(--good); border-color: var(--good-bd); height: 75%; }
+  .pulse-bar.warn { background: var(--warn); border-color: var(--warn-bd); height: 90%; }
+  .pulse-bar.fail { background: var(--bad); border-color: var(--bad-bd); height: 100%; }
+
+  .guard-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .guard-chip {
+    padding: 2px 8px;
+    border-radius: 5px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-soft);
+    font-size: 11px;
+    color: var(--ink-2);
+  }
+  .pcard-err {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--bad);
+    background: var(--bad-bg);
+    border: 1px solid var(--bad-bd);
+    border-radius: 6px;
+    padding: 6px 9px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pcard-foot {
+    margin-top: auto;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding-top: 4px;
+  }
+
+  /* ---------- Analytics + Recovery Split Grid ---------- */
+
+  .workbench-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 16px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: var(--shadow);
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .card-title { margin: 0; font-size: 14px; font-weight: 700; color: var(--ink); }
+  .card-sub { font-size: 12px; color: var(--muted); }
+
+  .kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .kpi-box {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-soft);
+  }
+  .kpi-box span { display: block; font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .kpi-box b { display: block; margin-top: 4px; font-family: var(--mono); font-size: 24px; font-weight: 700; line-height: 1.05; color: var(--ink); }
+  .kpi-box b.good { color: var(--good); }
+  .kpi-box b.warn { color: var(--warn); }
+  .kpi-box b.bad { color: var(--bad); }
+
+  .chart-frame {
+    position: relative;
+    padding: 14px 16px 10px;
+    border-radius: 8px;
+    background: var(--surface-3);
+    border: 1px solid var(--border-soft);
+  }
+  .chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .legend-items { display: flex; flex-wrap: wrap; gap: 14px; }
+  .leg { display: inline-flex; align-items: center; gap: 6px; }
+  .leg i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+
+  #telemetrySvg { width: 100%; height: 184px; display: block; overflow: visible; }
+  .svg-grid { stroke: var(--border-soft); stroke-dasharray: 3 3; stroke-width: 1; }
+  .svg-axis { fill: var(--muted); font-family: var(--mono); font-size: 11px; }
+  .chart-tooltip {
+    position: absolute;
+    pointer-events: none;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: var(--surface);
+    border: 1px solid var(--accent-bd);
+    box-shadow: var(--shadow);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--ink);
+    white-space: nowrap;
+    z-index: 5;
+  }
+
+  .split-bar-wrap { display: flex; flex-direction: column; gap: 6px; }
+  .split-labels { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+  .split-track {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--surface-3);
+    border: 1px solid var(--border-soft);
+    overflow: hidden;
+    display: flex;
+  }
+  .split-seg-codex { background: var(--accent); transition: width 200ms ease; }
+  .split-seg-claude { background: var(--accent-2); transition: width 200ms ease; }
+
+  /* ---------- Resilience Pipeline Bars ---------- */
+
+  .guard-list { display: flex; flex-direction: column; gap: 10px; }
+  .guard-row { display: flex; flex-direction: column; gap: 4px; }
+  .guard-meta { display: flex; justify-content: space-between; align-items: baseline; font-size: 12.5px; }
+  .guard-meta .name { color: var(--ink-2); font-weight: 500; }
+  .guard-meta .val { font-family: var(--mono); font-weight: 700; color: var(--ink); }
+  .guard-track {
+    height: 7px;
+    border-radius: 999px;
+    background: var(--surface-3);
+    border: 1px solid var(--border-soft);
+    overflow: hidden;
+  }
+  .guard-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent);
+    min-width: 0;
+    transition: width 220ms ease;
+  }
+  .guard-fill.good { background: var(--good); }
+  .guard-fill.warn { background: var(--warn); }
+  .guard-fill.bad { background: var(--bad); }
+
+  .cp-box {
+    margin-top: 2px;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-soft);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .cp-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .slots { display: grid; grid-template-columns: repeat(32, 1fr); gap: 3px; }
+  .slots i { height: 10px; border-radius: 2px; background: var(--surface-3); border: 1px solid var(--border-soft); }
+  .slots i.on { background: var(--accent); border-color: var(--accent-bd); }
+  .cp-msg { margin: 0; font-size: 12px; color: var(--muted); }
+
+  /* ---------- Interactive Model Discovery Table ---------- */
+
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .outage-banner {
+    padding: 10px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--bad-bd);
+    background: var(--bad-bg);
+    color: var(--bad);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .outage-banner.info { border-color: var(--warn-bd); background: var(--warn-bg); color: var(--warn); }
+
+  .table-well {
+    padding: 8px;
+    border: 1px solid var(--border-soft);
+    border-radius: 8px;
+    background: var(--surface-3);
+  }
+  .table-scroll {
+    max-height: 310px;
+    overflow: auto;
+    border-radius: 5px;
+  }
+  table.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+  }
+  .data-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    padding: 9px 14px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .data-table th button.sort-btn {
+    min-height: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-transform: inherit;
+    letter-spacing: inherit;
+  }
+  .data-table th button.sort-btn:hover { color: var(--ink); }
+  .data-table tbody td {
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--border-soft);
+    vertical-align: middle;
+  }
+  .data-table tbody tr:hover td { background: var(--surface-2); }
+  .data-table tbody tr:last-child td { border-bottom: 0; }
+
+  .m-id { font-family: var(--mono); font-weight: 600; font-size: 13px; color: var(--ink); white-space: nowrap; }
+  .m-sub { display: block; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .ctx-cell { display: flex; align-items: center; gap: 10px; font-family: var(--mono); font-size: 12px; color: var(--ink-2); }
+  .ctx-bar { width: 72px; height: 6px; border-radius: 99px; background: var(--surface); border: 1px solid var(--border-soft); overflow: hidden; }
+  .ctx-bar > i { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+
+  .caps-wrap { display: flex; flex-wrap: wrap; gap: 5px; }
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink-2);
+    text-transform: uppercase;
+  }
+  .tag.ok { border-color: var(--good-bd); background: var(--good-bg); color: var(--good); font-weight: 700; }
+  .tag.bad { border-color: var(--bad-bd); background: var(--bad-bg); color: var(--bad); font-weight: 700; }
+  .tag.warn { border-color: var(--warn-bd); background: var(--warn-bg); color: var(--warn); font-weight: 700; }
+  .tag.cat { color: var(--muted); }
+
+  /* ---------- Live Interception Feed ---------- */
+
+  .feed-list {
+    max-height: 290px;
+    overflow-y: auto;
+    border: 1px solid var(--border-soft);
+    border-radius: 8px;
+    background: var(--surface-3);
+  }
+  .feed-item {
+    display: grid;
+    grid-template-columns: 74px 66px 86px 1fr auto;
+    align-items: baseline;
+    gap: 10px;
+    padding: 7px 14px;
+    border-bottom: 1px solid var(--border-soft);
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .feed-item:last-child { border-bottom: 0; }
+  .feed-item:hover { background: var(--surface-2); }
+  .feed-ts { color: var(--muted); }
+  .feed-kind { font-weight: 700; font-size: 11px; text-transform: uppercase; }
+  .feed-kind.ok { color: var(--good); }
+  .feed-kind.warn { color: var(--warn); }
+  .feed-kind.fail { color: var(--bad); }
+  .feed-kind.request { color: var(--accent); }
+  .feed-kind.info { color: var(--muted); }
+  .feed-prov { color: var(--ink-2); font-weight: 600; }
+  .feed-msg { color: var(--ink); word-break: break-word; }
+  .feed-dur { color: var(--muted); text-align: right; white-space: nowrap; }
+
+  .empty-state {
+    padding: 26px 16px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 13px;
+  }
 
   /* ---------- Footer ---------- */
 
-  footer {
+  .foot {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px 18px;
     align-items: center;
-    margin-top: 18px;
-    color: var(--faint);
+    justify-content: space-between;
+    gap: 12px 20px;
+    padding-top: 8px;
+    color: var(--muted);
     font-size: 12px;
   }
-  footer a {
+  .foot-links { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+  .foot-links a {
     font-family: var(--mono);
-    color: var(--muted);
+    color: var(--ink-2);
     text-decoration: none;
-    border-bottom: 1px solid var(--rule);
-    padding-bottom: 1px;
+    border-bottom: 1px solid var(--border);
   }
-  footer a:hover { color: var(--accent); border-color: var(--accent-bd); }
-  footer .keys { margin-left: auto; }
+  .foot-links a:hover { color: var(--accent); border-color: var(--accent-bd); }
   kbd {
-    border: 1px solid var(--rule);
-    background: var(--panel);
-    padding: 1px 5px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: 4px;
+    padding: 1px 6px;
     font-size: 11px;
-    color: var(--muted);
+    color: var(--ink-2);
   }
 
-  @media (max-width: 640px) {
-    body { padding: 14px 12px 40px; }
-    .hops { flex-wrap: wrap; }
-    .rail { flex-basis: 100%; }
-    .hop:last-child { text-align: left; }
-    .tallies { gap: 16px; }
-    .tallies .rate { margin-left: 0; }
-    .m { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; }
-    .m .k { white-space: normal; }
-    .m .lead { display: none; }
-    .feed { height: 300px; }
-    .model-row { grid-template-columns: 1fr; gap: 6px; }
-    .model-actions { justify-content: flex-start; }
+  @media (max-width: 1080px) {
+    .provider-grid { grid-template-columns: 1fr; }
+    .workbench-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 720px) {
+    .topbar-inner, .page { padding-left: 14px; padding-right: 14px; }
+    .kpi-strip { grid-template-columns: repeat(2, 1fr); }
+    .feed-item { grid-template-columns: 64px 54px 1fr; }
+    .feed-prov, .feed-dur { display: none; }
   }
 </style>
 </head>
-<body class="idle">
-<div class="sheet">
+<body>
 
-  <header class="plate">
-    <div class="plate-title">
-      <h1>Universal AI Proxy</h1>
-      <span class="sub">Claude Code &amp; Codex compatibility relay &middot; loopback only</span>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="5" cy="12" r="2.5"></circle>
+          <circle cx="19" cy="6" r="2.5"></circle>
+          <circle cx="19" cy="18" r="2.5"></circle>
+          <path d="M7.5 11.2 16.5 6.8M7.5 12.8 16.5 17.2"></path>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>Universal AI Proxy</h1>
+        <div class="brand-sub">
+          <span>Gateway &amp; Recovery Workbench</span>
+          <button type="button" class="copy-chip" id="copyListenBtn" title="Copy local gateway URL">http://127.0.0.1:8788</button>
+        </div>
+      </div>
     </div>
-    <dl class="meta-strip">
-      <div class="f"><dt>State</dt><dd class="status-pill"><span class="status-dot" aria-hidden="true"></span><span id="state" aria-live="polite">Connecting</span></dd></div>
-      <div class="f"><dt>Uptime</dt><dd id="uptime">0s</dd></div>
-      <div class="f"><dt>Stream mode</dt><dd id="mode">normal</dd></div>
-      <div class="f"><dt>Refreshed</dt><dd id="ago">pending</dd></div>
+
+    <dl class="top-telemetry">
+      <div class="top-stat"><dt>Status</dt><dd><span id="globalPill" class="status-pill ok"><span class="dot"></span><span id="globalStatusText">Operational</span></span></dd></div>
+      <div class="top-stat"><dt>Uptime</dt><dd id="topUptime">0s</dd></div>
+      <div class="top-stat"><dt>Traffic (5m)</dt><dd id="topRate">0 req</dd></div>
+      <div class="top-stat"><dt>Recovery Rate</dt><dd id="topRecRate">100%</dd></div>
+      <div class="top-stat"><dt>Last Poll</dt><dd id="topAgo">pending</dd></div>
     </dl>
-    <button id="theme" type="button" title="Switch theme (t)">Light</button>
-  </header>
 
-  <div class="alarm" role="alert">
-    <p><strong>Proxy offline</strong> Nothing is listening on this port. Start it again with <code>start-proxy.ps1</code> and this view will reconnect automatically.</p>
+    <div class="top-actions">
+      <button type="button" id="refreshAllBtn" title="Refresh all panels (r)">Refresh</button>
+      <button type="button" id="pauseBtn" aria-pressed="false" title="Pause auto-refresh (p)">Pause</button>
+      <button type="button" id="themeBtn" title="Switch Midnight / Daylight theme (t)">Daylight</button>
+    </div>
+  </div>
+</header>
+
+<main class="page">
+
+  <div class="offline-alert" role="alert">
+    <div><strong>Gateway Offline</strong> Cannot reach local proxy health endpoint. Start it with <code>.\start-proxy.ps1</code> or check the <code>UniversalProxy</code> scheduled task.</div>
+    <button type="button" id="retryOfflineBtn">Retry Now</button>
   </div>
 
-  <section class="relay" aria-label="Transport and configured providers">
-    <div class="hops">
-      <span class="hop"><b>claude + codex</b><span>clients</span></span>
-      <div class="rail" aria-hidden="true"></div>
-      <span class="hop here"><b id="hopSelf">127.0.0.1:8788</b><span>this relay</span></span>
-      <div class="rail" aria-hidden="true"></div>
-      <span class="hop"><b id="hopUp">loading</b><span>upstreams</span></span>
+  <section class="section-dim" aria-label="Configured upstream providers">
+    <div class="sec-head">
+      <h2>Upstream Provider Routes</h2>
+      <span class="hint">Click any provider card to inspect its live model health and route metrics</span>
     </div>
+    <div class="provider-grid" id="providerCards"></div>
+  </section>
 
-    <div class="provider-bar" id="providerBar" aria-label="Configured providers"></div>
-
-    <div class="trace-wrap">
-      <div class="trace" id="trace" role="img" aria-label="Recent traffic: stream duration above baseline, failures below">
-        <div class="empty" id="traceEmpty">No traffic recorded in this window</div>
+  <section class="workbench-grid section-dim">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Traffic Throughput &amp; Recovery Timeline</h2>
+          <div class="card-sub" id="chartSummary">Last 5 minutes across Claude (/v1/messages) and Codex (/v1/responses)</div>
+        </div>
+        <div class="toolbar">
+          <button type="button" id="scopeAllBtn" aria-pressed="true">All Routes</button>
+          <button type="button" id="scopeCodexBtn" aria-pressed="false">Codex</button>
+          <button type="button" id="scopeClaudeBtn" aria-pressed="false">Claude</button>
+        </div>
       </div>
-      <div class="axis"><span id="axisLeft">5 min ago</span><span>now</span></div>
+
+      <div class="kpi-strip">
+        <div class="kpi-box"><span>Total Requests</span><b id="kpiTotal">0</b></div>
+        <div class="kpi-box"><span>Clean 200 OK</span><b class="good" id="kpiClean">0</b></div>
+        <div class="kpi-box"><span>Auto-Recovered</span><b class="warn" id="kpiRecovered">0</b></div>
+        <div class="kpi-box"><span>Unrecovered</span><b class="bad" id="kpiFailed">0</b></div>
+      </div>
+
+      <div class="chart-frame">
+        <div class="chart-legend">
+          <div class="legend-items">
+            <span class="leg"><i style="background:var(--good)"></i>Clean 200</span>
+            <span class="leg"><i style="background:var(--warn)"></i>Retried / Recovered</span>
+            <span class="leg"><i style="background:var(--bad)"></i>Failed</span>
+            <span class="leg"><i style="background:var(--accent)"></i>Latency Curve (s)</span>
+          </div>
+          <span class="mono" id="chartWindowLabel">5m window (10s buckets)</span>
+        </div>
+        <svg id="telemetrySvg" viewBox="0 0 720 184" role="img" aria-label="5-minute traffic outcomes and latency chart"></svg>
+        <div id="chartTooltip" class="chart-tooltip" hidden></div>
+      </div>
+
+      <div class="split-bar-wrap">
+        <div class="split-labels">
+          <span id="splitLeftLabel">Codex (/v1/responses): 0</span>
+          <span id="splitRightLabel">Claude (/v1/messages): 0</span>
+        </div>
+        <div class="split-track">
+          <div class="split-seg-codex" id="splitCodexBar" style="width:50%"></div>
+          <div class="split-seg-claude" id="splitClaudeBar" style="width:50%"></div>
+        </div>
+      </div>
     </div>
 
-    <div class="tallies" id="tallies">
-      <div class="tally"><b id="tRequests">0</b><span>requests</span></div>
-      <div class="tally"><b id="tClean">0</b><span>clean</span></div>
-      <div class="tally"><b id="tReplayed">0</b><span>recovered</span></div>
-      <div class="tally"><b id="tFailed">0</b><span>failed</span></div>
-      <div class="rate" id="rate">quiet for the last 5 min</div>
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Resilience &amp; Recovery Pipeline</h2>
+          <div class="card-sub">Automatic request hardening, error suppression, and turn compaction</div>
+        </div>
+      </div>
+
+      <div class="guard-list" id="guardBars"></div>
+
+      <div class="cp-box">
+        <div class="cp-head">
+          <strong style="font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-2)">Claude Session Checkpoints</strong>
+          <span id="recBadge" class="tag">No checkpoint</span>
+        </div>
+        <div class="slots" id="recSlots" aria-label="Session checkpoint slots"></div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted)">
+          <span id="recActionText">No blocked turn recorded.</span>
+          <span class="mono" id="recCountText">0 / 32</span>
+        </div>
+      </div>
     </div>
   </section>
 
-  <div class="panels">
-    <section class="panel"><h2>Traffic</h2><div id="gTraffic"></div></section>
-    <section class="panel"><h2>Recovery &amp; Compaction</h2><div id="gReplay"></div></section>
-    <section class="panel"><h2>Upstream Responses</h2><div id="gUpstream"></div></section>
-  </div>
-
-  <section class="panel wide" id="modelsPanel">
-    <h2>Model discovery
-      <span class="tools">
-        <span class="models-meta" id="modelsMeta">Loading...</span>
-        <select id="providerSelect" class="provider-select" aria-label="Select upstream provider"></select>
-        <input id="modelSearch" class="model-search" type="search" placeholder="Filter models..." aria-label="Filter discovered models">
-        <button id="mAll" type="button" aria-pressed="true">All</button>
-        <button id="mWorking" type="button" aria-pressed="false">Working</button>
-        <button id="mLive" type="button" aria-pressed="false">Upstream</button>
-        <button id="mCatalog" type="button" aria-pressed="false">Catalog</button>
-        <button id="refreshModels" type="button" title="Query upstream /v1/models now (m)">Refresh</button>
-      </span>
-    </h2>
-    <div id="modelsNote" class="models-note" hidden></div>
-    <div class="models-list" id="modelsBody"><div class="empty">Querying upstream /v1/models...</div></div>
-  </section>
-
-  <section class="panel wide" id="recovery">
-    <h2>Session Checkpoints</h2>
-    <div class="recovery-grid">
+  <section class="card section-dim" id="modelsSection">
+    <div class="card-head">
       <div>
-        <span class="badge idle" id="recState">No checkpoint</span>
-        <div class="slots" id="recSlots" role="img" aria-label="Checkpoints held"></div>
-        <div class="m"><span class="k">checkpoints held</span><span class="lead"></span><span class="v" id="recHeld">0 of 32</span></div>
-        <div id="gRecovery"></div>
+        <h2 class="card-title">Model Availability &amp; Inference Health Matrix</h2>
+        <div class="card-sub" id="modelsMetaText">Select a provider to inspect live inference status vs listed /v1/models entries</div>
       </div>
-      <div>
-        <p class="prose" id="recAction">No blocked turn recorded.</p>
-        <p class="fineprint" id="recNotice"></p>
+      <div class="toolbar">
+        <select id="providerSelect" aria-label="Provider for model discovery"></select>
+        <input type="search" id="modelSearch" placeholder="Search model ID, owner, status..." aria-label="Search discovered models">
+        <button type="button" id="mfAll" aria-pressed="true">All</button>
+        <button type="button" id="mfWorking" aria-pressed="false">Working</button>
+        <button type="button" id="mfDown" aria-pressed="false">Failing</button>
+        <button type="button" id="mfUpstream" aria-pressed="false">Upstream</button>
+        <button type="button" id="mfCatalog" aria-pressed="false">Catalog</button>
+        <button type="button" id="refreshModelsBtn" class="primary" title="Query upstream /v1/models (m)">Query Upstream</button>
+      </div>
+    </div>
+
+    <div id="modelsBanner" class="outage-banner" hidden></div>
+
+    <div class="table-well">
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th><button type="button" class="sort-btn" data-sort="id">Model ID</button></th>
+              <th><button type="button" class="sort-btn" data-sort="context_window">Context Budget</button></th>
+              <th>Capabilities &amp; Source</th>
+              <th><button type="button" class="sort-btn" data-sort="health_status">Inference Health</button></th>
+              <th style="text-align:right">Action</th>
+            </tr>
+          </thead>
+          <tbody id="modelsTbody">
+            <tr><td colspan="5" class="empty-state">Loading discovered models...</td></tr>
+          </tbody>
+        </table>
       </div>
     </div>
   </section>
 
-  <section class="panel wide" id="feed">
-    <h2>Event Feed
-      <span class="tools">
-        <button id="fAll" type="button" aria-pressed="true">All</button>
-        <button id="fProblems" type="button" aria-pressed="false">Problems</button>
-        <button id="pause" type="button" aria-pressed="false">Pause</button>
-      </span>
-    </h2>
-    <div class="feed" id="feedBody" tabindex="0"><div class="empty">Waiting for the first request.</div></div>
+  <section class="card section-dim">
+    <div class="card-head">
+      <div>
+        <h2 class="card-title">Live Wire Interception Feed</h2>
+        <div class="card-sub">Structured proxy telemetry (headers, recovery stages, retries, completions)</div>
+      </div>
+      <div class="toolbar">
+        <select id="feedProviderFilter" aria-label="Filter feed by provider">
+          <option value="">All Providers</option>
+          <option value="xingchi">XingChi</option>
+          <option value="agentrouter">AgentRouter</option>
+          <option value="12zx">12zx (GPT)</option>
+        </select>
+        <input type="search" id="feedSearch" placeholder="Filter events..." aria-label="Filter event messages">
+        <button type="button" id="ffAll" aria-pressed="true">All Events</button>
+        <button type="button" id="ffProblems" aria-pressed="false">Warnings &amp; Errors</button>
+      </div>
+    </div>
+    <div class="feed-list" id="feedBody" tabindex="0">
+      <div class="empty-state">Waiting for gateway traffic...</div>
+    </div>
   </section>
 
-  <footer>
-    <span>Endpoints:</span>
-    <a href="/_health">/_health</a>
-    <a href="/_stats">/_stats</a>
-    <a href="/_providers">/_providers</a>
-    <a href="/_recovery">/_recovery</a>
-    <a href="/_events">/_events</a>
-    <a href="/_models">/_models</a>
-    <span class="keys"><kbd>p</kbd> pause &nbsp; <kbd>f</kbd> filter &nbsp; <kbd>m</kbd> models &nbsp; <kbd>r</kbd> refresh &nbsp; <kbd>t</kbd> theme</span>
+  <footer class="foot">
+    <div class="foot-links">
+      <span>Diagnostics:</span>
+      <a href="/_health">/_health</a>
+      <a href="/_stats">/_stats</a>
+      <a href="/_providers">/_providers</a>
+      <a href="/_recovery">/_recovery</a>
+      <a href="/_events">/_events</a>
+      <a href="/_models">/_models</a>
+    </div>
+    <div><kbd>p</kbd> pause &nbsp; <kbd>f</kbd> problems &nbsp; <kbd>m</kbd> query models &nbsp; <kbd>r</kbd> refresh &nbsp; <kbd>t</kbd> theme</div>
   </footer>
 
-</div>
+</main>
 
 <script>
 "use strict";
 
-const GROUPS = [
-  ["gTraffic", [
-    ["total_requests",        "requests",               ""],
-    ["successful_requests",   "clean",                  "good"],
-    ["failed_requests",       "failed",                 "bad"],
-    ["claude.total_requests", "claude requests",        ""],
-    ["codex.http_requests",   "codex requests",         ""],
-    ["codex.http_successful", "codex clean",            "good"],
-    ["codex.http_failed",     "codex failed",           "bad"],
-    ["empty_200_responses",   "empty 200 bodies",       "bad"],
-    ["malformed_streams",     "malformed streams",      "bad"],
-    ["dropped_sse_frames",    "junk frames dropped",    "note"],
-    ["post_commit_failures",  "broke after first byte", "bad"],
-    ["client_disconnects",    "client hung up",         ""],
-  ]],
-  ["gReplay", [
-    ["retries",                           "retries",              "note"],
-    ["retries_successful",                "retries that worked",  "good"],
-    ["codex.effort_normalized",           "efforts mapped",       "note"],
-    ["codex.invalid_request_recoveries",  "400 recoveries tried", "note"],
-    ["codex.stateless_fallbacks_applied", "stateless fallbacks",  "note"],
-    ["codex.successful_recoveries",       "codex recovered",      "good"],
-    ["codex.compacted_requests",          "codex compacted",      "note"],
-    ["codex.retried_turn_limit_errors",   "turn-limit retried",   "note"],
-    ["codex.stream_precommit_retries",    "pre-commit retried",   "note"],
-    ["codex.transport_retries",           "transport retried",    "note"],
-  ]],
-  ["gUpstream", [
-    ["upstream_400",             "400 bad request",          "bad"],
-    ["upstream_401",             "401 unauthorized",         "bad"],
-    ["upstream_403",             "403 forbidden",            "bad"],
-    ["upstream_429",             "429 rate limited",         "bad"],
-    ["upstream_429_saturated",   "429 saturated",            "bad"],
-    ["upstream_other_4xx",       "other 4xx",                "bad"],
-    ["upstream_4xx",             "4xx in total",             "bad"],
-    ["upstream_5xx",             "5xx",                      "bad"],
-    ["retry_after_added",        "retry-after supplied",     "note"],
-    ["rate_limit_converted",     "rate limits converted",    "note"],
-    ["dns_fallback_hits",        "dns fallbacks used",       "note"],
-  ]],
-  ["gRecovery", [
-    ["recovery_checkpoints_saved",   "checkpoints saved",        ""],
-    ["recovery_checkpoint_hits",     "checkpoint hits",          "good"],
-    ["recovery_checkpoint_misses",   "checkpoint misses",        "note"],
-    ["upstream_400_content_blocked", "blocked by content filter", "bad"],
-    ["content_blocked_events",       "blocks recorded",          "bad"],
-    ["content_blocked_sessions",     "sessions affected",        "bad"],
-  ]],
-];
-
-const POLL_MS = 2500;
-const TRACE_SPAN_MIN = 60;
-const TRACE_SPAN_MAX = 300;
-const RATE_WINDOW_S = 300;
-const LIVE_WINDOW_S = 60;
-const FEED_MAX = 260;
-const FEED_TEXT_MAX = 150;
-const NICE_SECONDS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 240];
-const MODELS_POLL_MS = 60000;
+const $ = (id) => document.getElementById(id);
 
 const state = {
-  seq: 0, origin: null, events: [],
-  paused: false, problemsOnly: false,
-  lastOk: 0, offline: false, stats: null,
-  modelsData: null, modelsLastFetch: 0, modelFilter: "all", modelQuery: "",
+  seq: 0,
+  origin: null,
+  events: [],
+  health: null,
+  stats: null,
+  recovery: null,
+  modelsData: null,
   selectedProvider: "",
+  modelFilter: "all",
+  modelQuery: "",
+  modelSort: { key: "default", dir: 1 },
+  chartScope: "all",
+  feedProvider: "",
+  feedProblems: false,
+  feedQuery: "",
+  paused: false,
+  lastOk: 0,
+  lastActivityKey: "",
+  lastModelsFetch: 0,
+  bucketSummaries: [],
 };
 
-const $ = (id) => document.getElementById(id);
-const rowNodes = new Map();
+const POLL_MS = 2500;
+const MODELS_POLL_MS = 60000;
+const FEED_MAX = 320;
 
-const num = (n) => (typeof n === "number" ? n.toLocaleString("en-US") : "0");
+const num = (v) => (typeof v === "number" && isFinite(v) ? v.toLocaleString("en-US") : "0");
 
 function duration(s) {
-  if (typeof s !== "number") return "0s";
-  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600);
-  const m = Math.floor(s % 3600 / 60), sec = Math.floor(s % 60);
+  if (typeof s !== "number" || !isFinite(s) || s < 0) return "0s";
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = Math.floor(s % 60);
   if (d) return d + "d " + h + "h";
   if (h) return h + "h " + m + "m";
   if (m) return m + "m " + sec + "s";
   return sec + "s";
 }
 
-function clock(epochSeconds) {
-  const d = new Date(epochSeconds * 1000);
+function clock(epochS) {
+  const d = new Date(epochS * 1000);
   return String(d.getHours()).padStart(2, "0") + ":" +
          String(d.getMinutes()).padStart(2, "0") + ":" +
          String(d.getSeconds()).padStart(2, "0");
 }
 
-function buildRows() {
-  for (const [containerId, rows] of GROUPS) {
-    const container = $(containerId);
-    const frag = document.createDocumentFragment();
-    for (const [key, label] of rows) {
-      const row = document.createElement("div");
-      row.className = "m zero";
-      const k = document.createElement("span"); k.className = "k"; k.textContent = label;
-      const lead = document.createElement("span"); lead.className = "lead";
-      const v = document.createElement("span"); v.className = "v"; v.textContent = "0";
-      row.append(k, lead, v);
-      frag.append(row);
-      rowNodes.set(key, { row, value: v });
-    }
-    container.append(frag);
-  }
-}
-
-function statValue(stats, key) {
-  if (!stats) return undefined;
-  if (!key.includes(".")) return stats[key];
-  let cur = stats;
-  for (const part of key.split(".")) {
-    if (cur == null || typeof cur !== "object") return undefined;
-    cur = cur[part];
-  }
-  return cur;
-}
-
-function paintRows(stats) {
-  for (const [, rows] of GROUPS) {
-    for (const [key, , polarity] of rows) {
-      const node = rowNodes.get(key);
-      if (!node) continue;
-      const raw = statValue(stats, key);
-      const zero = !raw;
-      node.value.textContent = num(raw);
-      let cls = "m";
-      if (zero) cls += " zero";
-      else if (polarity === "bad") cls += " hit";
-      else if (polarity === "good") cls += " good";
-      else if (polarity === "note") cls += " note";
-      node.row.className = cls;
-    }
-  }
-}
-
-const BASE_PCT = 68;
-
-function traceView() {
-  const now = Date.now() / 1000;
-  let oldest = null;
-  for (const ev of state.events) {
-    if (!markFor(ev)) continue;
-    oldest = ev.t;
-    break;
-  }
-  const span = oldest === null
-    ? TRACE_SPAN_MAX
-    : Math.min(TRACE_SPAN_MAX, Math.max(TRACE_SPAN_MIN, (now - oldest) * 1.12));
-  const from = now - span;
-  let longest = 0;
-  for (const ev of state.events) {
-    if (ev.t >= from && typeof ev.seconds === "number" && ev.seconds > longest) longest = ev.seconds;
-  }
-  return { now, span, from, ceil: nice(Math.max(longest * 1.15, 2)) };
-}
-
-function nice(seconds) {
-  return NICE_SECONDS.find((n) => n >= seconds) || NICE_SECONDS[NICE_SECONDS.length - 1];
-}
-
-function guidesFor(ceil) {
-  return [...new Set([ceil, ceil / 4, ceil / 16].filter((s) => s >= 0.5).map(nice))];
-}
-
-function traceHeight(seconds, ceil) {
-  const capped = Math.min(Math.max(seconds, 0), ceil);
-  return Math.sqrt(capped / ceil);
-}
-
-function markFor(ev) {
-  if (typeof ev.seconds === "number") return { dir: "up", seconds: ev.seconds, cls: "up" };
-  if (ev.text.startsWith("recovered on attempt")) return { dir: "up", frac: .5, cls: "replay" };
-  if (ev.text.startsWith("non-stream response OK")) return { dir: "up", frac: .18, cls: "up" };
-  if (ev.kind === "fail") return { dir: "down", frac: .8, cls: "down" };
-  if (ev.text.includes("retrying in")) return { dir: "down", frac: .34, cls: "hold" };
-  if (ev.text.startsWith("client disconnected")) return { dir: "down", frac: .22, cls: "hold" };
-  return null;
-}
-
-function drawTrace() {
-  const box = $("trace");
-  const view = traceView();
-  box.textContent = "";
-
-  const base = document.createElement("div");
-  base.className = "base";
-  base.style.top = BASE_PCT + "%";
-  box.append(base);
-
-  for (const g of guidesFor(view.ceil)) {
-    const line = document.createElement("div");
-    line.className = "guide";
-    line.style.top = (BASE_PCT - traceHeight(g, view.ceil) * BASE_PCT) + "%";
-    const tag = document.createElement("span");
-    tag.textContent = g + "s";
-    line.append(tag);
-    box.append(line);
-  }
-
-  let drawn = 0;
-  for (const ev of state.events) {
-    if (ev.t < view.from) continue;
-    const mark = markFor(ev);
-    if (!mark) continue;
-    const frac = mark.seconds !== undefined ? traceHeight(mark.seconds, view.ceil) : mark.frac;
-    const x = (ev.t - view.from) / view.span * 100;
-    const tick = document.createElement("div");
-    tick.className = "tick " + mark.cls;
-    tick.style.left = "calc(" + x.toFixed(2) + "% - 2px)";
-    if (mark.dir === "up") {
-      const h = Math.max(frac * BASE_PCT, 2);
-      tick.style.top = (BASE_PCT - h) + "%";
-      tick.style.height = h + "%";
-    } else {
-      const h = Math.max(frac * (100 - BASE_PCT), 2);
-      tick.style.top = BASE_PCT + "%";
-      tick.style.height = h + "%";
-    }
-    box.append(tick);
-    drawn++;
-  }
-
-  if (!drawn) {
-    const empty = document.createElement("div");
-    empty.className = "empty";
-    empty.textContent = state.events.length ? "No traffic in this window" : "No traffic recorded yet";
-    box.append(empty);
-  }
-
-  $("axisLeft").textContent = view.span >= 90
-    ? Math.round(view.span / 60) + " min ago"
-    : Math.round(view.span) + " s ago";
-}
-
-const GLYPH = { request: "->", ok: "ok", warn: "!", fail: "ERR", info: "." };
-
-function feedRow(ev) {
-  const row = document.createElement("div");
-  row.className = "row " + ev.kind;
-  const t = document.createElement("span"); t.className = "t"; t.textContent = clock(ev.t);
-  const g = document.createElement("span"); g.className = "g"; g.textContent = GLYPH[ev.kind] || ".";
-  const x = document.createElement("span"); x.className = "x";
-  if (ev.text.length > FEED_TEXT_MAX) {
-    x.textContent = ev.text.slice(0, FEED_TEXT_MAX - 1) + "...";
-    x.title = ev.text;
-  } else {
-    x.textContent = ev.text;
-  }
-  row.append(t, g, x);
-  return row;
-}
-
-function drawFeed() {
-  const body = $("feedBody");
-  const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 24;
-  const shown = state.problemsOnly
-    ? state.events.filter((e) => e.kind === "warn" || e.kind === "fail")
-    : state.events;
-
-  body.textContent = "";
-  if (!shown.length) {
-    const empty = document.createElement("div");
-    empty.className = "empty";
-    empty.textContent = state.problemsOnly
-      ? "No warnings or errors buffered."
-      : "No events yet. Traffic appears as Claude Code or Codex sends requests.";
-    body.append(empty);
-    return;
-  }
-
-  const frag = document.createDocumentFragment();
-  for (const ev of shown.slice(-FEED_MAX)) frag.append(feedRow(ev));
-  body.append(frag);
-  if (atBottom) body.scrollTop = body.scrollHeight;
-}
-
-function syncProvidersUI(providersList, defaultId) {
-  const bar = $("providerBar");
-  const sel = $("providerSelect");
-  if (!Array.isArray(providersList) || !providersList.length) return;
-  const active = state.selectedProvider || defaultId || providersList[0].id;
-  state.selectedProvider = active;
-
-  if (sel && sel.options.length !== providersList.length) {
-    sel.textContent = "";
-    for (const p of providersList) {
-      const opt = document.createElement("option");
-      opt.value = p.id;
-      opt.textContent = p.label + " (" + p.id + ")";
-      sel.append(opt);
-    }
-  }
-  if (sel) sel.value = active;
-
-  if (bar) {
-    bar.textContent = "";
-    for (const p of providersList) {
-      const chip = document.createElement("button");
-      chip.type = "button";
-      chip.className = "provider-chip";
-      chip.setAttribute("aria-pressed", String(p.id === active));
-      chip.title = p.label + " (" + p.upstream + ") -> " + p.prefix;
-
-      const label = document.createElement("span");
-      label.textContent = p.prefix || ("/p/" + p.id);
-
-      const st = document.createElement("span");
-      const h = (p.health || "unknown").toLowerCase();
-      st.className = "chip-state " + (h === "up" ? "up" : (h === "down" ? "down" : "unknown"));
-      st.textContent = h === "up" ? "up" : (h === "down" ? ("http " + (p.last_status || "5xx")) : "idle");
-
-      chip.append(label, st);
-      chip.onclick = () => {
-        state.selectedProvider = p.id;
-        syncProvidersUI(providersList, defaultId);
-        loadModels(false);
-      };
-      bar.append(chip);
-    }
-  }
-}
-
-function paintHead(health, stats) {
-  const busy = recentRequests(LIVE_WINDOW_S) > 0;
-  $("state").textContent = busy ? "Passing traffic" : "Quiet";
-  $("uptime").textContent = duration(stats.uptime_seconds);
-  const streamMode = health.stream_mode || (health.claude && health.claude.stream_mode) || "normal";
-  $("mode").textContent = streamMode + (streamMode === "reliable" ? " (buffered)" : " (live)");
-  $("hopSelf").textContent = health.listen || "127.0.0.1:8788";
-
-  const plist = health.providers || stats.providers || [];
-  if (plist.length) {
-    $("hopUp").textContent = plist.map((p) => p.id).join(" | ");
-    $("hopUp").title = plist.map((p) => p.label + ": " + p.upstream).join("\n");
-    syncProvidersUI(plist, health.default_provider);
-  } else {
-    $("hopUp").textContent = health.upstream || stats.upstream || "none";
-  }
-
-  document.body.classList.toggle("live", busy);
-  document.body.classList.toggle("idle", !busy);
-}
-
-function tally(id, value, cls) {
-  const node = $(id);
-  node.textContent = num(value);
-  node.parentElement.className = "tally" + (value ? (cls ? " " + cls : "") : " zero");
-}
-
-function recentRequests(seconds) {
-  const from = Date.now() / 1000 - seconds;
-  let n = 0;
-  for (const ev of state.events) if (ev.kind === "request" && ev.t >= from) n++;
-  return n;
-}
-
-function paintTallies(stats) {
-  const codexRec = (stats.codex && stats.codex.successful_recoveries) || 0;
-  const totalRec = (stats.reliable_stream_recovered || 0) + (stats.retries_successful || 0) + codexRec;
-  tally("tRequests", stats.total_requests, "");
-  tally("tClean", stats.successful_requests, "");
-  tally("tReplayed", totalRec, "warn");
-  tally("tFailed", stats.failed_requests, "bad");
-
-  const inWindow = recentRequests(RATE_WINDOW_S);
-  $("rate").textContent = inWindow
-    ? inWindow + " request" + (inWindow === 1 ? "" : "s") + " in the last " + Math.round(RATE_WINDOW_S / 60) + " min"
-    : "quiet for the last " + Math.round(RATE_WINDOW_S / 60) + " min";
-}
-
-const REC_STATE = {
-  ready: ["Ready", ""],
-  content_blocked: ["Content blocked", "bad"],
-  no_checkpoint: ["No checkpoint", "idle"],
-};
-
-function paintRecovery(rec) {
-  const [label, cls] = REC_STATE[rec.status] || [rec.status, "idle"];
-  const badge = $("recState");
-  badge.textContent = label;
-  badge.className = "badge" + (cls ? " " + cls : "");
-
-  $("recHeld").textContent = rec.checkpoints_held + " of " + rec.max_checkpoints;
-  const slots = $("recSlots");
-  if (slots.childElementCount !== rec.max_checkpoints) {
-    slots.textContent = "";
-    for (let i = 0; i < rec.max_checkpoints; i++) slots.append(document.createElement("i"));
-  }
-  [...slots.children].forEach((el, i) => { el.className = i < rec.checkpoints_held ? "on" : ""; });
-
-  $("recAction").textContent = rec.suggested_action || "No blocked turn recorded.";
-  $("recNotice").textContent = rec.notice || "";
-}
-
-function copyText(text, btn) {
-  const done = () => {
-    const prev = btn.textContent;
-    btn.textContent = "Copied";
-    btn.classList.add("copied");
-    setTimeout(() => {
-      btn.textContent = prev;
-      btn.classList.remove("copied");
-    }, 1200);
+function copyToClipboard(text, btn, labelAfter) {
+  const prev = btn.textContent;
+  const markDone = () => {
+    btn.textContent = labelAfter || "Copied";
+    setTimeout(() => { btn.textContent = prev; }, 1200);
   };
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done));
+    navigator.clipboard.writeText(text).then(markDone, () => fallbackCopy(text, markDone));
   } else {
-    fallbackCopy(text, done);
+    fallbackCopy(text, markDone);
   }
 }
 
-function fallbackCopy(text, onDone) {
+function fallbackCopy(text, cb) {
   try {
     const ta = document.createElement("textarea");
     ta.value = text;
@@ -1025,187 +1012,696 @@ function fallbackCopy(text, onDone) {
     ta.select();
     document.execCommand("copy");
     document.body.removeChild(ta);
-    onDone();
-  } catch (e) { /* clipboard blocked */ }
+    cb();
+  } catch (e) {}
 }
 
-function formatCtx(ctx) {
-  if (typeof ctx !== "number" || ctx <= 0) return "";
-  return ctx >= 1000 ? Math.round(ctx / 1000) + "k ctx" : ctx + " ctx";
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem("uproxy-theme", t); } catch (e) {}
+  $("themeBtn").textContent = t === "dark" ? "Daylight" : "Midnight";
 }
 
-function drawModels() {
+function parseProviderTag(text) {
+  const m = /\[([a-z0-9_.-]+)(?:\s*·\s*(codex|claude))?\]/i.exec(text || "");
+  if (!m) return { provider: "", engine: "" };
+  return { provider: m[1].toLowerCase(), engine: (m[2] || "").toLowerCase() };
+}
+
+function renderTopbar(health, stats) {
+  const listen = (health && health.listen) || "127.0.0.1:8788";
+  $("copyListenBtn").textContent = "http://" + listen;
+  $("topUptime").textContent = duration(stats ? stats.uptime_seconds : 0);
+
+  const providers = (health && health.providers) || (stats && stats.providers) || [];
+  const anyDown = providers.some((p) => p.health === "down");
+  const anyUp = providers.some((p) => p.health === "up");
+  const pill = $("globalPill");
+  const pillText = $("globalStatusText");
+  if (anyDown && anyUp) {
+    pill.className = "status-pill warn";
+    pillText.textContent = "Partial Outage";
+  } else if (anyDown) {
+    pill.className = "status-pill bad";
+    pillText.textContent = "Upstream Down";
+  } else {
+    pill.className = "status-pill ok";
+    pillText.textContent = "Operational";
+  }
+
+  const nowS = Date.now() / 1000;
+  const recentReqs = state.events.filter((e) => e.kind === "request" && e.t >= nowS - 300).length;
+  $("topRate").textContent = num(recentReqs) + " req";
+
+  const total = (stats && stats.total_requests) || 0;
+  const failed = (stats && stats.failed_requests) || 0;
+  const pct = total > 0 ? Math.max(0, Math.round(((total - failed) / total) * 100)) : 100;
+  $("topRecRate").textContent = pct + "%";
+}
+
+function renderProviderCards(health, stats) {
+  const container = $("providerCards");
+  const list = (stats && stats.providers) || (health && health.providers) || [];
+  if (!list.length) return;
+  if (!state.selectedProvider) {
+    state.selectedProvider = (health && health.default_provider) || list[0].id;
+  }
+
+  const listen = (health && health.listen) || "127.0.0.1:8788";
+  const frag = document.createDocumentFragment();
+
+  for (const p of list) {
+    const card = document.createElement("article");
+    card.className = "pcard" + (p.id === state.selectedProvider ? " selected" : "");
+
+    const st = (p.health || "unknown").toLowerCase();
+    const topCls = st === "up" ? "is-up" : (st === "down" ? "is-down" : ((p.http_5xx || p.http_4xx) ? "is-warn" : ""));
+
+    const top = document.createElement("div");
+    top.className = "pcard-top " + topCls;
+    const titleWrap = document.createElement("div");
+    const nameEl = document.createElement("div");
+    nameEl.className = "pcard-name";
+    nameEl.textContent = p.label + (p.default ? " (default)" : "");
+    const hostEl = document.createElement("div");
+    hostEl.className = "pcard-host";
+    hostEl.textContent = p.upstream.replace(/^https?:\/\//, "");
+    titleWrap.append(nameEl, hostEl);
+
+    const badge = document.createElement("span");
+    if (st === "up") {
+      badge.className = "state-badge up";
+      badge.textContent = "Online 200";
+    } else if (st === "down") {
+      badge.className = "state-badge down";
+      badge.textContent = "Down " + (p.last_status || "5xx");
+    } else {
+      badge.className = "state-badge";
+      badge.textContent = p.requests > 0 ? "Active" : "Standby";
+    }
+    top.append(titleWrap, badge);
+
+    const body = document.createElement("div");
+    body.className = "pcard-body";
+
+    const fullRoute = "http://" + listen + p.prefix + "/v1";
+    const routeRow = document.createElement("div");
+    routeRow.className = "route-row";
+    const routeBtn = document.createElement("button");
+    routeBtn.type = "button";
+    routeBtn.className = "copy-chip";
+    routeBtn.textContent = p.prefix + "/v1  (copy)";
+    routeBtn.title = "Copy base URL " + fullRoute;
+    routeBtn.onclick = (e) => {
+      e.stopPropagation();
+      copyToClipboard(fullRoute, routeBtn, "Copied base URL");
+    };
+    const latText = document.createElement("span");
+    latText.className = "mono";
+    latText.style.fontSize = "12px";
+    latText.style.color = "var(--muted)";
+    latText.textContent = p.p95_ms ? ("p95 " + (p.p95_ms >= 1000 ? (p.p95_ms / 1000).toFixed(1) + "s" : p.p95_ms + "ms")) : "no samples yet";
+    routeRow.append(routeBtn, latText);
+
+    const metrics = document.createElement("div");
+    metrics.className = "pcard-metrics";
+    const m1 = document.createElement("div"); m1.className = "pm-item";
+    m1.innerHTML = "<span>Requests</span><b>" + num(p.requests || 0) + "</b>";
+    const m2 = document.createElement("div"); m2.className = "pm-item";
+    const okCls = (p.ok || 0) > 0 ? "good" : "";
+    m2.innerHTML = "<span>Clean 200</span><b class='" + okCls + "'>" + num(p.ok || 0) + "</b>";
+    const errTotal = (p.http_4xx || 0) + (p.http_5xx || 0) + (p.failed || 0);
+    const errCount = p.failed || ((p.http_4xx || 0) + (p.http_5xx || 0));
+    const m3 = document.createElement("div"); m3.className = "pm-item";
+    m3.innerHTML = "<span>Errors</span><b class='" + (errCount > 0 ? "bad" : "") + "'>" + num(errCount) + "</b>";
+    metrics.append(m1, m2, m3);
+
+    const strip = document.createElement("div");
+    strip.className = "pulse-strip";
+    strip.title = "Latest 24 request outcomes (right = newest)";
+    const outcomes = p.recent_outcomes || [];
+    const pad = Math.max(0, 24 - outcomes.length);
+    for (let i = 0; i < pad; i++) {
+      const slot = document.createElement("span");
+      slot.className = "pulse-bar";
+      strip.append(slot);
+    }
+    for (const o of outcomes.slice(-24)) {
+      const slot = document.createElement("span");
+      slot.className = "pulse-bar " + (o.ok ? "ok" : ((o.status >= 500 || !o.status) ? "fail" : "warn"));
+      slot.title = "HTTP " + o.status + " (" + o.ms + "ms)";
+      strip.append(slot);
+    }
+
+    const guards = document.createElement("div");
+    guards.className = "guard-chips";
+    for (const g of p.guards || []) {
+      const gc = document.createElement("span");
+      gc.className = "guard-chip";
+      gc.textContent = g;
+      guards.append(gc);
+    }
+
+    body.append(routeRow, metrics, strip, guards);
+
+    if (p.last_error) {
+      const errBox = document.createElement("div");
+      errBox.className = "pcard-err";
+      errBox.textContent = p.last_error;
+      errBox.title = p.last_error;
+      body.append(errBox);
+    }
+
+    const foot = document.createElement("div");
+    foot.className = "pcard-foot";
+    const inspectBtn = document.createElement("button");
+    inspectBtn.type = "button";
+    inspectBtn.className = p.id === state.selectedProvider ? "primary" : "";
+    inspectBtn.textContent = p.id === state.selectedProvider ? "Inspecting Models" : "Inspect Models";
+    inspectBtn.onclick = () => selectProvider(p.id);
+    const errBreakdown = document.createElement("span");
+    errBreakdown.className = "mono";
+    errBreakdown.style.fontSize = "11px";
+    errBreakdown.style.color = "var(--muted)";
+    errBreakdown.textContent = "4xx: " + num(p.http_4xx || 0) + "  |  5xx: " + num(p.http_5xx || 0);
+    foot.append(inspectBtn, errBreakdown);
+    body.append(foot);
+
+    card.append(top, body);
+    frag.append(card);
+  }
+  container.textContent = "";
+  container.append(frag);
+}
+
+function selectProvider(pid) {
+  state.selectedProvider = pid;
+  if ($("providerSelect")) $("providerSelect").value = pid;
+  renderProviderCards(state.health, state.stats);
+  loadModels(false);
+}
+
+function renderAnalytics(stats) {
+  if (!stats) return;
+  const cx = stats.codex || {};
+  const cl = stats.claude || {};
+  const codexReqs = cx.http_requests || 0;
+  const claudeReqs = cl.total_requests || 0;
+
+  let total = stats.total_requests || 0;
+  let clean = stats.successful_requests || 0;
+  let failed = stats.failed_requests || 0;
+  let recovered = (stats.reliable_stream_recovered || 0) + (stats.retries_successful || 0) + (cx.successful_recoveries || 0);
+
+  if (state.chartScope === "codex") {
+    total = codexReqs;
+    clean = cx.http_successful || 0;
+    failed = cx.http_failed || 0;
+    recovered = cx.successful_recoveries || 0;
+  } else if (state.chartScope === "claude") {
+    total = claudeReqs;
+    clean = cl.successful_requests || 0;
+    failed = cl.failed_requests || 0;
+    recovered = (cl.reliable_stream_recovered || 0) + (cl.retries_successful || 0);
+  }
+
+  $("kpiTotal").textContent = num(total);
+  $("kpiClean").textContent = num(clean);
+  $("kpiRecovered").textContent = num(recovered);
+  $("kpiFailed").textContent = num(failed);
+
+  $("splitLeftLabel").textContent = "Codex (/v1/responses): " + num(codexReqs);
+  $("splitRightLabel").textContent = "Claude (/v1/messages): " + num(claudeReqs);
+  const sum = codexReqs + claudeReqs;
+  if (sum > 0) {
+    const cPct = Math.round((codexReqs / sum) * 100);
+    $("splitCodexBar").style.width = cPct + "%";
+    $("splitClaudeBar").style.width = (100 - cPct) + "%";
+  } else {
+    $("splitCodexBar").style.width = "50%";
+    $("splitClaudeBar").style.width = "50%";
+  }
+
+  renderChartSvg();
+  renderGuards(stats);
+}
+
+function renderChartSvg() {
+  const svg = $("telemetrySvg");
+  const W = 720, H = 184;
+  const padL = 36, padR = 38, padT = 16, padB = 24;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const bucketsN = 30;
+  const windowS = 300;
+  const nowS = Date.now() / 1000;
+  const startS = nowS - windowS;
+  const stepS = windowS / bucketsN;
+
+  const buckets = Array.from({ length: bucketsN }, (_, i) => ({
+    idx: i,
+    t0: startS + i * stepS,
+    clean: 0,
+    recovered: 0,
+    failed: 0,
+    latSum: 0,
+    latCnt: 0,
+  }));
+
+  for (const ev of state.events) {
+    if (ev.t < startS || ev.t > nowS + 1) continue;
+    const tag = parseProviderTag(ev.text);
+    if (state.chartScope === "codex" && tag.engine && tag.engine !== "codex") continue;
+    if (state.chartScope === "claude" && tag.engine && tag.engine !== "claude") continue;
+    const bIdx = Math.min(bucketsN - 1, Math.max(0, Math.floor((ev.t - startS) / stepS)));
+    const b = buckets[bIdx];
+    if (ev.kind === "ok") {
+      if (ev.text.startsWith("recovered on attempt")) b.recovered++;
+      else b.clean++;
+      if (typeof ev.seconds === "number") {
+        b.latSum += ev.seconds;
+        b.latCnt++;
+      }
+    } else if (ev.kind === "warn" && ev.text.includes("retrying in")) {
+      b.recovered++;
+    } else if (ev.kind === "fail") {
+      b.failed++;
+    }
+  }
+  state.bucketSummaries = buckets;
+
+  const maxCount = Math.max(4, ...buckets.map((b) => b.clean + b.recovered + b.failed));
+  const maxLat = Math.max(5, ...buckets.map((b) => (b.latCnt ? b.latSum / b.latCnt : 0)));
+  const ns = "http://www.w3.org/2000/svg";
+  svg.textContent = "";
+
+  for (let i = 0; i <= 3; i++) {
+    const frac = i / 3;
+    const y = padT + plotH * (1 - frac);
+    const line = document.createElementNS(ns, "line");
+    line.setAttribute("x1", padL); line.setAttribute("x2", W - padR);
+    line.setAttribute("y1", y.toFixed(1)); line.setAttribute("y2", y.toFixed(1));
+    line.setAttribute("class", "svg-grid");
+    svg.append(line);
+
+    const lblL = document.createElementNS(ns, "text");
+    lblL.setAttribute("x", padL - 6); lblL.setAttribute("y", (y + 3).toFixed(1));
+    lblL.setAttribute("text-anchor", "end"); lblL.setAttribute("class", "svg-axis");
+    lblL.textContent = String(Math.round(maxCount * frac));
+    svg.append(lblL);
+
+    const lblR = document.createElementNS(ns, "text");
+    lblR.setAttribute("x", W - padR + 6); lblR.setAttribute("y", (y + 3).toFixed(1));
+    lblR.setAttribute("text-anchor", "start"); lblR.setAttribute("class", "svg-axis");
+    lblR.textContent = Math.round(maxLat * frac) + "s";
+    svg.append(lblR);
+  }
+
+  const slotW = plotW / bucketsN;
+  const barW = Math.max(6, Math.min(14, slotW - 5));
+  const latPts = [];
+
+  buckets.forEach((b, i) => {
+    const cx = padL + slotW * (i + 0.5);
+    const bx = cx - barW / 2;
+    let yCursor = padT + plotH;
+
+    const addSeg = (val, color) => {
+      if (!val) return;
+      const h = Math.max(2, (val / maxCount) * plotH);
+      yCursor -= h;
+      const rect = document.createElementNS(ns, "rect");
+      rect.setAttribute("x", bx.toFixed(1));
+      rect.setAttribute("y", yCursor.toFixed(1));
+      rect.setAttribute("width", barW.toFixed(1));
+      rect.setAttribute("height", h.toFixed(1));
+      rect.setAttribute("rx", "2");
+      rect.setAttribute("fill", color);
+      svg.append(rect);
+    };
+    addSeg(b.clean, "var(--good)");
+    addSeg(b.recovered, "var(--warn)");
+    addSeg(b.failed, "var(--bad)");
+
+    if (b.latCnt > 0) {
+      const avgS = b.latSum / b.latCnt;
+      const ly = padT + plotH * (1 - Math.min(1, avgS / maxLat));
+      latPts.push([cx, ly]);
+    }
+  });
+
+  if (latPts.length >= 2) {
+    const d = latPts.map((pt, idx) => (idx === 0 ? "M" : "L") + pt[0].toFixed(1) + "," + pt[1].toFixed(1)).join(" ");
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "var(--accent)");
+    path.setAttribute("stroke-width", "2");
+    svg.append(path);
+  }
+  for (const pt of latPts) {
+    const c = document.createElementNS(ns, "circle");
+    c.setAttribute("cx", pt[0].toFixed(1));
+    c.setAttribute("cy", pt[1].toFixed(1));
+    c.setAttribute("r", "3");
+    c.setAttribute("fill", "var(--accent)");
+    svg.append(c);
+  }
+
+  for (const [frac, text] of [[0, "5m ago"], [0.5, "2.5m ago"], [1, "now"]]) {
+    const tx = document.createElementNS(ns, "text");
+    tx.setAttribute("x", (padL + plotW * frac).toFixed(1));
+    tx.setAttribute("y", H - 4);
+    tx.setAttribute("text-anchor", frac === 0 ? "start" : (frac === 1 ? "end" : "middle"));
+    tx.setAttribute("class", "svg-axis");
+    tx.textContent = text;
+    svg.append(tx);
+  }
+
+  const overlay = document.createElementNS(ns, "rect");
+  overlay.setAttribute("x", padL); overlay.setAttribute("y", padT);
+  overlay.setAttribute("width", plotW); overlay.setAttribute("height", plotH);
+  overlay.setAttribute("fill", "transparent");
+  overlay.onmousemove = (e) => {
+    const box = svg.getBoundingClientRect();
+    const relX = ((e.clientX - box.left) / box.width) * W;
+    const idx = Math.min(bucketsN - 1, Math.max(0, Math.floor((relX - padL) / slotW)));
+    const b = state.bucketSummaries[idx];
+    if (!b) return;
+    const tip = $("chartTooltip");
+    tip.hidden = false;
+    const avgTxt = b.latCnt ? (" | avg " + (b.latSum / b.latCnt).toFixed(1) + "s") : "";
+    tip.textContent = clock(b.t0) + "  |  ok: " + b.clean + "  retried: " + b.recovered + "  fail: " + b.failed + avgTxt;
+    tip.style.left = Math.min(box.width - 260, Math.max(12, e.clientX - box.left + 12)) + "px";
+    tip.style.top = "36px";
+  };
+  overlay.onmouseleave = () => { $("chartTooltip").hidden = true; };
+  svg.append(overlay);
+}
+
+function renderGuards(stats) {
+  const cx = stats.codex || {};
+  const rows = [
+    { name: "12zx Effort Mapped (persistent -> xhigh)", val: cx.effort_normalized || 0, cls: "warn" },
+    { name: "HTTP 400 Stateless & Format Recoveries", val: (cx.invalid_request_recoveries || 0) + (cx.stateless_fallbacks_applied || 0), cls: "good" },
+    { name: "5xx & Pre-Commit SSE Retries", val: (stats.retries || 0) + (cx.stream_precommit_retries || 0) + (cx.transport_retries || 0), cls: "warn" },
+    { name: "Conversation Turns Compacted", val: (stats.compacted_requests || 0) + (cx.compacted_requests || 0), cls: "" },
+    { name: "429 Rate Limits & Retry-After Synthesized", val: (stats.upstream_429 || 0) + (stats.retry_after_added || 0) + (cx.rate_limits_caught || 0), cls: "bad" },
+    { name: "Junk SSE Frames & Excess Images Pruned", val: (stats.dropped_sse_frames || 0) + (stats.images_pruned_total || 0) + (cx.images_pruned_total || 0), cls: "" },
+  ];
+  const maxV = Math.max(1, ...rows.map((r) => r.val));
+  const box = $("guardBars");
+  const frag = document.createDocumentFragment();
+  for (const r of rows) {
+    const item = document.createElement("div");
+    item.className = "guard-row";
+    const meta = document.createElement("div");
+    meta.className = "guard-meta";
+    meta.innerHTML = "<span class='name'></span><span class='val'></span>";
+    meta.querySelector(".name").textContent = r.name;
+    meta.querySelector(".val").textContent = num(r.val);
+    const track = document.createElement("div");
+    track.className = "guard-track";
+    const fill = document.createElement("div");
+    fill.className = "guard-fill " + r.cls;
+    fill.style.width = (r.val > 0 ? Math.max(5, Math.round((r.val / maxV) * 100)) : 0) + "%";
+    track.append(fill);
+    item.append(meta, track);
+    frag.append(item);
+  }
+  box.textContent = "";
+  box.append(frag);
+}
+
+function renderRecovery(rec) {
+  if (!rec) return;
+  const badge = $("recBadge");
+  if (rec.status === "content_blocked") {
+    badge.className = "tag bad";
+    badge.textContent = "Content Blocked";
+  } else if (rec.status === "ready") {
+    badge.className = "tag ok";
+    badge.textContent = "Ready";
+  } else {
+    badge.className = "tag";
+    badge.textContent = "No checkpoint";
+  }
+  const held = rec.checkpoints_held || 0;
+  const maxCp = rec.max_checkpoints || 32;
+  $("recCountText").textContent = held + " / " + maxCp;
+  $("recActionText").textContent = rec.suggested_action || "No blocked turn recorded.";
+
+  const slots = $("recSlots");
+  if (slots.childElementCount !== maxCp) {
+    slots.textContent = "";
+    for (let i = 0; i < maxCp; i++) slots.append(document.createElement("i"));
+  }
+  [...slots.children].forEach((el, i) => { el.className = i < held ? "on" : ""; });
+}
+
+function renderModels() {
   const data = state.modelsData;
-  const body = $("modelsBody");
-  const note = $("modelsNote");
-  const meta = $("modelsMeta");
   if (!data) return;
 
-  if (Array.isArray(data.available_providers)) {
-    syncProvidersUI(data.available_providers, data.provider);
+  const sel = $("providerSelect");
+  const plist = data.available_providers || [];
+  if (plist.length && sel.options.length !== plist.length) {
+    sel.textContent = "";
+    for (const p of plist) {
+      const opt = document.createElement("option");
+      opt.value = p.id;
+      opt.textContent = p.label + " (" + p.id + ")";
+      sel.append(opt);
+    }
   }
+  if (state.selectedProvider) sel.value = state.selectedProvider;
 
   const sh = data.service_health || {};
   const isDown = sh.state === "down";
-  const age = data.checked_at ? Math.max(0, Math.round(Date.now() / 1000 - data.checked_at)) : null;
-  const parts = [];
-  if (data.provider_label) parts.push(data.provider_label);
-  if (data.working_count) parts.push(data.working_count + " working");
-  if (data.upstream_count) {
-    parts.push(data.upstream_count + (isDown ? " listed (HTTP " + (sh.last_status || "5xx") + " down)" : " upstream"));
-  } else if (data.status === "ok") {
-    parts.push("0 upstream");
-  }
-  if (data.local_catalog_count) parts.push(data.local_catalog_count + " catalog");
-  if (age !== null) parts.push(age < 3 ? "just now" : duration(age) + " ago");
-  meta.textContent = parts.join(" | ") || "idle";
+  const age = data.checked_at ? Math.max(0, Math.round(Date.now() / 1000 - data.checked_at)) : 0;
+  $("modelsMetaText").textContent =
+    (data.provider_label || data.provider || "") +
+    "  |  working: " + num(data.working_count || 0) +
+    "  |  failing: " + num(data.failing_count || 0) +
+    "  |  upstream: " + num(data.upstream_count || 0) +
+    "  |  catalog: " + num(data.local_catalog_count || 0) +
+    "  |  checked " + (age < 3 ? "just now" : duration(age) + " ago");
 
+  const banner = $("modelsBanner");
   if (isDown) {
-    const errPart = sh.last_error ? ": " + sh.last_error : "";
-    note.hidden = false;
-    note.className = "models-note err";
-    note.textContent = (data.provider_label || "Upstream") + " inference is down (HTTP " + (sh.last_status || "5xx") + errPart + "). Models listed by /v1/models are not currently serving completions.";
+    banner.hidden = false;
+    banner.className = "outage-banner";
+    banner.textContent = (data.provider_label || "Provider") + " inference is currently failing (HTTP " + (sh.last_status || "5xx") + (sh.last_error ? ": " + sh.last_error : "") + "). Listed /v1/models entries are marked unavailable.";
   } else if (data.upstream_error) {
-    note.hidden = false;
-    note.className = "models-note" + (data.status === "error" ? " err" : "");
-    note.textContent = data.upstream_error;
+    banner.hidden = false;
+    banner.className = data.status === "error" ? "outage-banner" : "outage-banner info";
+    banner.textContent = "Upstream /v1/models notice: " + data.upstream_error;
   } else {
-    note.hidden = true;
-    note.textContent = "";
+    banner.hidden = true;
   }
 
   const q = state.modelQuery.trim().toLowerCase();
-  const rows = (data.models || []).filter((m) => {
-    if (state.modelFilter === "working" && m.health_status !== "working") return false;
-    if (state.modelFilter === "live" && m.source === "local_catalog") return false;
+  let rows = (data.models || []).filter((m) => {
+    const hs = m.health_status || "listed";
+    if (state.modelFilter === "working" && hs !== "working") return false;
+    if (state.modelFilter === "down" && !["down", "paused", "service_down"].includes(hs)) return false;
+    if (state.modelFilter === "upstream" && m.source === "local_catalog") return false;
     if (state.modelFilter === "catalog" && m.source === "upstream") return false;
     if (!q) return true;
-    const hay = [m.id, m.display_name, m.owned_by, m.health_status, m.health_detail, ...(m.endpoints || [])].join(" ").toLowerCase();
+    const hay = [m.id, m.display_name, m.owned_by, hs, m.health_detail, ...(m.endpoints || [])].join(" ").toLowerCase();
     return hay.includes(q);
   });
 
-  body.textContent = "";
+  if (state.modelSort.key !== "default") {
+    const k = state.modelSort.key;
+    const dir = state.modelSort.dir;
+    rows = [...rows].sort((a, b) => {
+      const va = a[k] ?? "";
+      const vb = b[k] ?? "";
+      if (typeof va === "number" && typeof vb === "number") return (va - vb) * dir;
+      return String(va).localeCompare(String(vb)) * dir;
+    });
+  }
+
+  const tbody = $("modelsTbody");
+  tbody.textContent = "";
   if (!rows.length) {
-    const empty = document.createElement("div");
-    empty.className = "empty";
-    empty.textContent = (data.models || []).length ? "No models match this filter." : "No models discovered yet.";
-    body.append(empty);
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 5;
+    td.className = "empty-state";
+    td.textContent = (data.models || []).length ? "No models match your active filter." : "No models discovered yet.";
+    tr.append(td);
+    tbody.append(tr);
     return;
   }
 
   const frag = document.createDocumentFragment();
   for (const m of rows) {
-    const row = document.createElement("div");
-    row.className = "model-row";
+    const tr = document.createElement("tr");
 
-    const idWrap = document.createElement("div");
-    idWrap.className = "model-id-wrap";
+    const tdId = document.createElement("td");
     const idEl = document.createElement("span");
-    idEl.className = "model-id";
+    idEl.className = "m-id";
     idEl.textContent = m.id;
-    idWrap.append(idEl);
+    tdId.append(idEl);
     if (m.display_name && m.display_name !== m.id) {
       const sub = document.createElement("span");
-      sub.className = "model-sub";
+      sub.className = "m-sub";
       sub.textContent = m.display_name;
-      sub.title = m.display_name;
-      idWrap.append(sub);
+      tdId.append(sub);
     }
 
-    const caps = document.createElement("div");
-    caps.className = "model-caps";
-    for (const ep of m.endpoints || []) {
-      const p = document.createElement("span");
-      p.className = "pill";
-      p.textContent = ep;
-      caps.append(p);
+    const tdCtx = document.createElement("td");
+    const ctxWrap = document.createElement("div");
+    ctxWrap.className = "ctx-cell";
+    if (typeof m.context_window === "number" && m.context_window > 0) {
+      const kLbl = m.context_window >= 1000 ? Math.round(m.context_window / 1000) + "k" : String(m.context_window);
+      const pct = Math.min(100, Math.max(8, Math.round((m.context_window / 1048576) * 100)));
+      const bar = document.createElement("span"); bar.className = "ctx-bar";
+      const fill = document.createElement("i"); fill.style.width = pct + "%";
+      bar.append(fill);
+      const lbl = document.createElement("span"); lbl.textContent = kLbl;
+      ctxWrap.append(bar, lbl);
+    } else {
+      ctxWrap.textContent = "default";
+      ctxWrap.style.color = "var(--muted)";
     }
-    const ctxText = formatCtx(m.context_window);
-    if (ctxText) {
-      const p = document.createElement("span");
-      p.className = "pill";
-      p.textContent = ctxText;
-      caps.append(p);
+    tdCtx.append(ctxWrap);
+
+    const tdCaps = document.createElement("td");
+    const caps = document.createElement("div");
+    caps.className = "caps-wrap";
+    for (const ep of m.endpoints || []) {
+      const t = document.createElement("span"); t.className = "tag"; t.textContent = ep; caps.append(t);
     }
     if (m.owned_by) {
-      const p = document.createElement("span");
-      p.className = "pill";
-      p.textContent = m.owned_by;
-      caps.append(p);
+      const t = document.createElement("span"); t.className = "tag"; t.textContent = m.owned_by; caps.append(t);
     }
-
-    const actions = document.createElement("div");
-    actions.className = "model-actions";
-    const src = document.createElement("span");
-    const hs = m.health_status || "listed";
-    if (hs === "working") {
-      src.className = "pill live";
-      src.textContent = m.source === "both" ? "working + catalog" : "working";
-    } else if (hs === "down") {
-      src.className = "pill bad";
-      src.textContent = m.health_detail ? m.health_detail + " down" : "down";
-      if (m.health_error) src.title = m.health_error;
-    } else if (hs === "paused") {
-      src.className = "pill warn";
-      src.textContent = m.health_detail ? m.health_detail + " paused" : "paused";
-      if (m.health_error) src.title = m.health_error;
-    } else if (hs === "service_down") {
-      src.className = "pill warn";
-      src.textContent = "service down";
+    if (m.source === "local_catalog") {
+      const t = document.createElement("span"); t.className = "tag cat"; t.textContent = data.catalog_file || "catalog"; caps.append(t);
     } else if (m.source === "both") {
-      src.className = "pill";
-      src.textContent = "listed + catalog";
-    } else if (m.source === "upstream") {
-      src.className = "pill";
-      src.textContent = "listed";
+      const t = document.createElement("span"); t.className = "tag"; t.textContent = "upstream + catalog"; caps.append(t);
     } else {
-      src.className = "pill cat";
-      src.textContent = data.catalog_file || "catalog";
+      const t = document.createElement("span"); t.className = "tag"; t.textContent = "upstream"; caps.append(t);
     }
+    tdCaps.append(caps);
+
+    const tdHealth = document.createElement("td");
+    const hs = m.health_status || "listed";
+    const hTag = document.createElement("span");
+    if (hs === "working") {
+      hTag.className = "tag ok";
+      hTag.textContent = "Working " + (m.health_detail || "200");
+    } else if (hs === "down") {
+      hTag.className = "tag bad";
+      hTag.textContent = (m.health_detail || "Error") + " Down";
+      if (m.health_error) hTag.title = m.health_error;
+    } else if (hs === "paused") {
+      hTag.className = "tag warn";
+      hTag.textContent = (m.health_detail || "429") + " Paused";
+      if (m.health_error) hTag.title = m.health_error;
+    } else if (hs === "service_down") {
+      hTag.className = "tag warn";
+      hTag.textContent = "Service Down";
+    } else if (hs === "catalog") {
+      hTag.className = "tag cat";
+      hTag.textContent = "Catalog Only";
+    } else {
+      hTag.className = "tag";
+      hTag.textContent = "Listed (untested)";
+    }
+    tdHealth.append(hTag);
+
+    const tdAct = document.createElement("td");
+    tdAct.style.textAlign = "right";
     const copyBtn = document.createElement("button");
     copyBtn.type = "button";
-    copyBtn.className = "copy-btn";
-    copyBtn.textContent = "Copy";
-    copyBtn.title = "Copy " + m.id;
-    copyBtn.onclick = () => copyText(m.id, copyBtn);
-    actions.append(src, copyBtn);
+    copyBtn.textContent = "Copy ID";
+    copyBtn.onclick = () => copyToClipboard(m.id, copyBtn, "Copied");
+    tdAct.append(copyBtn);
 
-    row.append(idWrap, caps, actions);
+    tr.append(tdId, tdCtx, tdCaps, tdHealth, tdAct);
+    frag.append(tr);
+  }
+  tbody.append(frag);
+}
+
+function renderFeed() {
+  const body = $("feedBody");
+  const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 28;
+  const q = state.feedQuery.trim().toLowerCase();
+  const rows = state.events.filter((e) => {
+    if (state.feedProblems && e.kind !== "warn" && e.kind !== "fail") return false;
+    const tag = parseProviderTag(e.text);
+    if (state.feedProvider && tag.provider !== state.feedProvider) return false;
+    if (q && !e.text.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  body.textContent = "";
+  if (!rows.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = state.events.length ? "No events match your filter." : "No proxy events buffered yet.";
+    body.append(empty);
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const ev of rows.slice(-FEED_MAX)) {
+    const tag = parseProviderTag(ev.text);
+    const row = document.createElement("div");
+    row.className = "feed-item";
+
+    const ts = document.createElement("span");
+    ts.className = "feed-ts";
+    ts.textContent = clock(ev.t);
+
+    const kind = document.createElement("span");
+    kind.className = "feed-kind " + ev.kind;
+    kind.textContent = ev.kind;
+
+    const prov = document.createElement("span");
+    prov.className = "feed-prov";
+    prov.textContent = tag.provider || "gateway";
+
+    const msg = document.createElement("span");
+    msg.className = "feed-msg";
+    msg.textContent = ev.text;
+
+    const dur = document.createElement("span");
+    dur.className = "feed-dur";
+    dur.textContent = typeof ev.seconds === "number" ? ev.seconds.toFixed(1) + "s" : "";
+
+    row.append(ts, kind, prov, msg, dur);
     frag.append(row);
   }
   body.append(frag);
-}
-
-async function loadModels(forceRefresh) {
-  const btn = $("refreshModels");
-  if (forceRefresh && btn) btn.textContent = "Loading...";
-  try {
-    const qp = new URLSearchParams();
-    if (forceRefresh) qp.set("refresh", "1");
-    if (state.selectedProvider) qp.set("provider", state.selectedProvider);
-    const qs = qp.toString();
-    state.modelsData = await getJSON("/_models" + (qs ? "?" + qs : ""));
-    state.modelsLastFetch = Date.now();
-    drawModels();
-  } catch (e) {
-    $("modelsMeta").textContent = "unavailable";
-  } finally {
-    if (btn) btn.textContent = "Refresh";
-  }
+  if (atBottom) body.scrollTop = body.scrollHeight;
 }
 
 async function getJSON(url) {
   const res = await fetch(url, { cache: "no-store" });
-  if (!res.ok) throw new Error(url + " answered " + res.status);
+  if (!res.ok) throw new Error(url + " HTTP " + res.status);
   return res.json();
 }
 
-function setOffline(off) {
-  state.offline = off;
-  document.body.classList.toggle("offline", off);
-  if (off) {
-    $("state").textContent = "Offline";
-    document.body.classList.remove("live");
+async function loadModels(force) {
+  const btn = $("refreshModelsBtn");
+  if (force && btn) btn.textContent = "Querying...";
+  try {
+    const qp = new URLSearchParams();
+    if (force) qp.set("refresh", "1");
+    if (state.selectedProvider) qp.set("provider", state.selectedProvider);
+    const qs = qp.toString();
+    state.modelsData = await getJSON("/_models" + (qs ? "?" + qs : ""));
+    state.lastModelsFetch = Date.now();
+    renderModels();
+  } catch (e) {
+    $("modelsMetaText").textContent = "Failed to query /_models";
+  } finally {
+    if (btn) btn.textContent = "Query Upstream";
   }
 }
 
@@ -1229,32 +1725,36 @@ async function poll() {
       if (state.events.length > FEED_MAX * 2) state.events.splice(0, state.events.length - FEED_MAX * 2);
     }
 
+    state.health = health;
     state.stats = stats;
+    state.recovery = rec;
     state.lastOk = Date.now();
-    setOffline(false);
+    document.body.classList.remove("offline");
 
-    paintHead(health, stats);
-    paintTallies(stats);
-    paintRows(stats);
-    paintRecovery(rec);
-    drawTrace();
-    drawFeed();
-    const activityKey = stats.total_requests + ":" + stats.failed_requests + ":" + stats.successful_requests;
-    const activityChanged = state.lastModelsActivity !== undefined && state.lastModelsActivity !== activityKey;
-    state.lastModelsActivity = activityKey;
-    if (!state.modelsData || activityChanged || (Date.now() - state.modelsLastFetch) >= MODELS_POLL_MS) {
+    renderTopbar(health, stats);
+    renderProviderCards(health, stats);
+    renderAnalytics(stats);
+    renderRecovery(rec);
+    renderFeed();
+
+    const actKey = stats.total_requests + ":" + stats.successful_requests + ":" + stats.failed_requests;
+    const actChanged = state.lastActivityKey && state.lastActivityKey !== actKey;
+    state.lastActivityKey = actKey;
+    if (!state.modelsData || actChanged || (Date.now() - state.lastModelsFetch) >= MODELS_POLL_MS) {
       loadModels(false);
     }
   } catch (e) {
-    setOffline(true);
+    document.body.classList.add("offline");
+    $("globalPill").className = "status-pill bad";
+    $("globalStatusText").textContent = "Offline";
   }
-  paintAgo();
+  updateAgo();
 }
 
-function paintAgo() {
-  if (!state.lastOk) { $("ago").textContent = "pending"; return; }
-  const secs = Math.round((Date.now() - state.lastOk) / 1000);
-  $("ago").textContent = state.paused ? "paused" : (secs < 3 ? "just now" : secs + "s ago");
+function updateAgo() {
+  if (!state.lastOk) { $("topAgo").textContent = "pending"; return; }
+  const s = Math.round((Date.now() - state.lastOk) / 1000);
+  $("topAgo").textContent = state.paused ? "paused" : (s < 2 ? "just now" : s + "s ago");
 }
 
 let timer = null;
@@ -1263,86 +1763,87 @@ function schedule() {
   if (!state.paused) timer = setInterval(poll, POLL_MS);
 }
 
-setInterval(() => {
-  if (!state.paused && !document.hidden && state.events.length) drawTrace();
-  paintAgo();
-}, 1000);
+setInterval(updateAgo, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !state.paused) poll(); });
 
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !state.paused) poll();
-});
-
-function setFilter(problemsOnly) {
-  state.problemsOnly = problemsOnly;
-  $("fAll").setAttribute("aria-pressed", String(!problemsOnly));
-  $("fProblems").setAttribute("aria-pressed", String(problemsOnly));
-  drawFeed();
-}
-
-function setPaused(paused) {
-  state.paused = paused;
-  const b = $("pause");
-  b.setAttribute("aria-pressed", String(paused));
-  b.textContent = paused ? "Resume" : "Pause";
+$("copyListenBtn").onclick = () => copyToClipboard($("copyListenBtn").textContent, $("copyListenBtn"), "Copied URL");
+$("refreshAllBtn").onclick = () => { poll(); loadModels(true); };
+$("retryOfflineBtn").onclick = () => poll();
+$("pauseBtn").onclick = () => {
+  state.paused = !state.paused;
+  $("pauseBtn").setAttribute("aria-pressed", String(state.paused));
+  $("pauseBtn").textContent = state.paused ? "Resume" : "Pause";
   schedule();
-  if (!paused) poll();
-  paintAgo();
-}
+  if (!state.paused) poll();
+  updateAgo();
+};
+$("themeBtn").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 
-function setTheme(theme) {
-  document.documentElement.dataset.theme = theme;
-  try { localStorage.setItem("relay-theme", theme); } catch (e) { /* private mode */ }
-  const b = $("theme");
-  const next = theme === "dark" ? "Light" : "Dark";
-  b.textContent = next;
-  b.title = "Switch to " + next.toLowerCase() + " theme (t)";
+function setChartScope(scope) {
+  state.chartScope = scope;
+  $("scopeAllBtn").setAttribute("aria-pressed", String(scope === "all"));
+  $("scopeCodexBtn").setAttribute("aria-pressed", String(scope === "codex"));
+  $("scopeClaudeBtn").setAttribute("aria-pressed", String(scope === "claude"));
+  renderAnalytics(state.stats);
 }
-
-function toggleTheme() {
-  setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
-}
+$("scopeAllBtn").onclick = () => setChartScope("all");
+$("scopeCodexBtn").onclick = () => setChartScope("codex");
+$("scopeClaudeBtn").onclick = () => setChartScope("claude");
 
 function setModelFilter(mode) {
   state.modelFilter = mode;
-  $("mAll").setAttribute("aria-pressed", String(mode === "all"));
-  $("mWorking").setAttribute("aria-pressed", String(mode === "working"));
-  $("mLive").setAttribute("aria-pressed", String(mode === "live"));
-  $("mCatalog").setAttribute("aria-pressed", String(mode === "catalog"));
-  drawModels();
+  $("mfAll").setAttribute("aria-pressed", String(mode === "all"));
+  $("mfWorking").setAttribute("aria-pressed", String(mode === "working"));
+  $("mfDown").setAttribute("aria-pressed", String(mode === "down"));
+  $("mfUpstream").setAttribute("aria-pressed", String(mode === "upstream"));
+  $("mfCatalog").setAttribute("aria-pressed", String(mode === "catalog"));
+  renderModels();
 }
+$("mfAll").onclick = () => setModelFilter("all");
+$("mfWorking").onclick = () => setModelFilter("working");
+$("mfDown").onclick = () => setModelFilter("down");
+$("mfUpstream").onclick = () => setModelFilter("upstream");
+$("mfCatalog").onclick = () => setModelFilter("catalog");
+$("providerSelect").onchange = (e) => selectProvider(e.target.value);
+$("modelSearch").oninput = (e) => { state.modelQuery = e.target.value || ""; renderModels(); };
+$("refreshModelsBtn").onclick = () => loadModels(true);
 
-$("fAll").onclick = () => setFilter(false);
-$("fProblems").onclick = () => setFilter(true);
-$("pause").onclick = () => setPaused(!state.paused);
-$("theme").onclick = toggleTheme;
-$("mAll").onclick = () => setModelFilter("all");
-$("mWorking").onclick = () => setModelFilter("working");
-$("mLive").onclick = () => setModelFilter("live");
-$("mCatalog").onclick = () => setModelFilter("catalog");
-$("providerSelect").onchange = (e) => {
-  state.selectedProvider = e.target.value || "";
-  loadModels(false);
+document.querySelectorAll(".sort-btn").forEach((btn) => {
+  btn.onclick = () => {
+    const key = btn.dataset.sort;
+    if (state.modelSort.key === key) state.modelSort.dir *= -1;
+    else { state.modelSort.key = key; state.modelSort.dir = 1; }
+    renderModels();
+  };
+});
+
+$("feedProviderFilter").onchange = (e) => { state.feedProvider = e.target.value; renderFeed(); };
+$("feedSearch").oninput = (e) => { state.feedQuery = e.target.value || ""; renderFeed(); };
+$("ffAll").onclick = () => {
+  state.feedProblems = false;
+  $("ffAll").setAttribute("aria-pressed", "true");
+  $("ffProblems").setAttribute("aria-pressed", "false");
+  renderFeed();
 };
-$("modelSearch").oninput = (e) => {
-  state.modelQuery = e.target.value || "";
-  drawModels();
+$("ffProblems").onclick = () => {
+  state.feedProblems = true;
+  $("ffAll").setAttribute("aria-pressed", "false");
+  $("ffProblems").setAttribute("aria-pressed", "true");
+  renderFeed();
 };
-$("refreshModels").onclick = () => loadModels(true);
 
 document.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
-  if (k === "p") setPaused(!state.paused);
-  else if (k === "f") setFilter(!state.problemsOnly);
+  if (k === "p") $("pauseBtn").click();
+  else if (k === "f") (state.feedProblems ? $("ffAll") : $("ffProblems")).click();
   else if (k === "m") loadModels(true);
   else if (k === "r") { poll(); loadModels(true); }
-  else if (k === "t") toggleTheme();
+  else if (k === "t") $("themeBtn").click();
 });
 
 setTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
-buildRows();
 poll();
-loadModels(false);
 schedule();
 </script>
 </body>
