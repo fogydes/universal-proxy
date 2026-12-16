@@ -1,0 +1,55 @@
+# ---------------------------------------------------------------------------
+# Secrets and local configuration -- never commit these.
+# ---------------------------------------------------------------------------
+.env
+.env.local
+.env.*.local
+
+# Claude Code settings hold auth tokens.
+settings.json
+settings.json.backup*
+settings.local.json
+
+# ---------------------------------------------------------------------------
+# Runtime output.
+# ---------------------------------------------------------------------------
+logs/
+*.log
+*.log.*
+*.pid
+proxy-run*.log
+proxy-err*.log
+nohup.out
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+.venv/
+venv/
+env/
+ENV/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ---------------------------------------------------------------------------
+# Backups, scratch files, editor and OS clutter
+# ---------------------------------------------------------------------------
+*.backup
+*.backup-*
+*.bak
+*.tmp
+*.orig
+*.rej
+*~
+.claude/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,350 @@
+import asyncio
+import inspect
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import claude_engine as ce  # noqa: E402
+import codex_engine as xe  # noqa: E402
+import model_discovery as md  # noqa: E402
+import providers  # noqa: E402
+import proxy as p  # noqa: E402
+
+
+class _FakeResp:
+    def __init__(self, status_code: int, headers: dict[str, str], chunks: list[bytes]) -> None:
+        self.status_code = status_code
+        self.headers = httpx.Headers(headers)
+        self._chunks = chunks
+        self.is_closed = False
+
+    async def aread(self) -> bytes:
+        return b"".join(self._chunks)
+
+    async def aiter_bytes(self):
+        for c in self._chunks:
+            yield c
+
+    async def aiter_raw(self):
+        for c in self._chunks:
+            yield c
+
+    async def aclose(self) -> None:
+        self.is_closed = True
+
+
+class _FakeClient:
+    def __init__(self, script: list[tuple[int, dict[str, str], list[bytes]]]) -> None:
+        self.script = list(script)
+        self.requests: list[dict[str, Any]] = []
+        self.is_closed = False
+
+    def build_request(self, method: str, url: str, headers=None, content=None, params=None):
+        body = content or b""
+        self.requests.append({"method": method, "url": url, "headers": dict(headers or {}), "body": body})
+        return httpx.Request(method, url, headers=headers, content=body)
+
+    async def send(self, request: httpx.Request, stream: bool = False):
+        status, hdrs, chunks = self.script.pop(0)
+        return _FakeResp(status, hdrs, chunks)
+
+    async def aclose(self) -> None:
+        self.is_closed = True
+
+
+def _valid_claude_sse(text: str = "ok") -> list[bytes]:
+    return [
+        'event: message_start\ndata: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":"claude-opus-5","stop_reason":null,"usage":{"input_tokens":1,"output_tokens":0}}}\n\n'.encode(),
+        'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n'.encode(),
+        f'event: content_block_delta\ndata: {{"type":"content_block_delta","index":0,"delta":{{"type":"text_delta","text":"{text}"}}}}\n\n'.encode(),
+        'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}\n\n'.encode(),
+        'event: message_stop\ndata: {"type":"message_stop"}\n\n'.encode(),
+    ]
+
+
+@pytest.fixture(autouse=True)
+def _reset_state() -> None:
+    ce.reset_cooldown_state()
+    xe.reset_models_cache_for_tests()
+    md._reset_cache_for_tests()
+
+
+def test_unified_health_providers_and_stats() -> None:
+    client = TestClient(p.app)
+    r = client.get("/_health")
+    assert r.status_code == 200
+    d = r.json()
+    assert d["proxy"] == "universal-proxy"
+    assert d["model_fallback"] is False
+    pids = {item["id"] for item in d["providers"]}
+    assert {"xingchi", "agentrouter", "12zx"} <= pids
+
+    pr = client.get("/_providers")
+    assert pr.status_code == 200
+    assert pr.json()["default"] == "xingchi"
+
+    s = client.get("/_stats")
+    assert s.status_code == 200
+    assert "codex" in s.json() and "claude" in s.json()
+
+
+def test_multi_provider_prefix_and_header_routing(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_cl = _FakeClient([
+        (200, {"content-type": "text/event-stream"}, _valid_claude_sse("from-ar")),
+    ])
+    monkeypatch.setattr(ce, "_SHARED_CLIENT", fake_cl)
+
+    ok_sse = b'data: {"type":"response.created","response":{"id":"r1"}}\n\ndata: {"type":"response.completed","response":{"id":"r1"}}\n\n'
+    fake_codex = _FakeClient([
+        (200, {"content-type": "text/event-stream"}, [ok_sse]),
+        (200, {"content-type": "text/event-stream"}, [ok_sse]),
+    ])
+    monkeypatch.setattr(xe, "_HTTP_CLIENT", fake_codex)
+
+    client = TestClient(p.app)
+
+    r1 = client.post(
+        "/p/agentrouter/v1/messages",
+        headers={"authorization": "Bearer sk-ar"},
+        json={"model": "claude-opus-5", "max_tokens": 16, "stream": True, "messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert r1.status_code == 200
+    assert fake_cl.requests[0]["url"] == "https://agentrouter.org/v1/messages"
+
+    r2 = client.post(
+        "/p/gpt/v1/responses",
+        headers={"authorization": "Bearer sk-gpt"},
+        json={"model": "gpt-6.3-astra", "input": [], "stream": True},
+    )
+    assert r2.status_code == 200
+    assert fake_codex.requests[0]["url"] == "https://api.12zx.net/v1/responses"
+
+    r3 = client.post(
+        "/v1/responses",
+        headers={"authorization": "Bearer sk-dyn", "X-Proxy-Upstream": "https://relay.example.com/v1"},
+        json={"model": "gpt-6.3-astra", "input": [], "stream": True},
+    )
+    assert r3.status_code == 200
+    assert fake_codex.requests[1]["url"] == "https://relay.example.com/v1/responses"
+
+
+def test_claude_messages_502_recovery_and_turn_compaction(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ce, "BACKOFF_BASE_MS", 1)
+    monkeypatch.setattr(ce, "FIVE_XX_COOLDOWN_S", 0.0)
+    monkeypatch.setattr(ce, "MAX_ASSISTANT_TURNS", 2)
+    monkeypatch.setattr(ce, "COMPACT_STRIDE", 1)
+
+    fake = _FakeClient([
+        (502, {"content-type": "application/json"}, [b'{"error":"bad gateway"}']),
+        (200, {"content-type": "text/event-stream"}, _valid_claude_sse("xc-ok")),
+    ])
+    monkeypatch.setattr(ce, "_SHARED_CLIENT", fake)
+
+    messages = []
+    for i in range(4):
+        messages.append({"role": "user", "content": f"user turn {i}"})
+        messages.append({"role": "assistant", "content": [{"type": "text", "text": f"reply {i}"}]})
+    messages.append({"role": "user", "content": "latest question"})
+
+    r = TestClient(p.app).post(
+        "/p/xingchi/v1/messages",
+        headers={"authorization": "Bearer sk-xc-test"},
+        json={"model": "claude-opus-4-6", "max_tokens": 16, "stream": True, "messages": messages},
+    )
+    assert r.status_code == 200
+    assert b"xc-ok" in r.content
+    assert len(fake.requests) == 2
+    sent = json.loads(fake.requests[0]["body"])
+    assert sum(1 for m in sent["messages"] if m["role"] == "assistant") <= 2
+
+
+def test_12zx_persistent_effort_normalized_and_400_format_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(xe, "RETRY_DELAY_MS", 1)
+    monkeypatch.setattr(ce, "BACKOFF_BASE_MS", 1)
+    bad_400 = json.dumps({
+        "error": {
+            "code": "invalid_value",
+            "message": "客户端发来的请求格式有误，请升级客户端或新开对话后重试。",
+            "type": "invalid_request_error",
+        }
+    }).encode("utf-8")
+    ok_sse = b'data: {"type":"response.created","response":{"id":"r_ok"}}\n\ndata: {"type":"response.completed","response":{"id":"r_ok"}}\n\n'
+    fake = _FakeClient([
+        (400, {"content-type": "application/json"}, [bad_400]),
+        (200, {"content-type": "text/event-stream"}, [ok_sse]),
+    ])
+    monkeypatch.setattr(xe, "_HTTP_CLIENT", fake)
+
+    r = TestClient(p.app).post(
+        "/p/12zx/v1/responses",
+        headers={"authorization": "Bearer sk-12zx-test"},
+        json={
+            "model": "gpt-6.3-astra",
+            "previous_response_id": "resp_stale",
+            "reasoning": {"effort": "persistent"},
+            "service_tier": "fast",
+            "input": [
+                {"type": "message", "id": "msg_1", "role": "user", "content": [{"type": "input_text", "text": "hi"}]},
+                {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "gAAAAABstale"},
+                {"type": "message", "id": "msg_2", "role": "user", "content": [{"type": "input_text", "text": "go"}]},
+            ],
+            "stream": True,
+        },
+    )
+    assert r.status_code == 200
+    assert b"response.completed" in r.content
+    assert len(fake.requests) == 2
+
+    first_sent = json.loads(fake.requests[0]["body"])
+    assert first_sent["reasoning"]["effort"] == "xhigh"
+
+    retry_sent = json.loads(fake.requests[1]["body"])
+    assert "previous_response_id" not in retry_sent
+    assert all(item.get("type") != "reasoning" for item in retry_sent["input"])
+    assert all("id" not in item for item in retry_sent["input"])
+
+
+def test_12zx_nginx_503_and_agentrouter_resource_mismatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(xe, "RETRY_DELAY_MS", 1)
+    monkeypatch.setattr(ce, "BACKOFF_BASE_MS", 1)
+    monkeypatch.setattr(ce, "FIVE_XX_COOLDOWN_S", 0.0)
+
+    nginx_503 = b"<html><title>503 Service Temporarily Unavailable</title>nginx/1.28.3</html>"
+    ar_mismatch = b'{"error":{"message":"The requested item was created under a different **** OpenAI resource."}}'
+    ok_sse = b'data: {"type":"response.created","response":{"id":"r_2"}}\n\ndata: {"type":"response.completed","response":{"id":"r_2"}}\n\n'
+    fake = _FakeClient([
+        (503, {"content-type": "text/html"}, [nginx_503]),
+        (400, {"content-type": "application/json"}, [ar_mismatch]),
+        (200, {"content-type": "text/event-stream"}, [ok_sse]),
+    ])
+    monkeypatch.setattr(xe, "_HTTP_CLIENT", fake)
+
+    r = TestClient(p.app).post(
+        "/p/agentrouter/v1/responses",
+        headers={"authorization": "Bearer sk-ar-test"},
+        json={
+            "model": "gpt-6-astra",
+            "previous_response_id": "resp_other",
+            "input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hello"}]}],
+            "stream": True,
+        },
+    )
+    assert r.status_code == 200
+    assert len(fake.requests) == 3
+    assert "previous_response_id" not in json.loads(fake.requests[2]["body"])
+
+
+@pytest.mark.parametrize("terminal", ["response.completed", "response.failed", "response.incomplete", "error", "mid_stream_eof"])
+def test_codex_stream_outcome_requires_completion(monkeypatch: pytest.MonkeyPatch, terminal: str) -> None:
+    if terminal == "mid_stream_eof":
+        data = b'data: {"type":"response.created"}\n\ndata: {"type":"response.output_text.delta","delta":"partial"}\n\n'
+    else:
+        data = b'data: {"type":"response.created"}\n\ndata: {"type":"response.output_text.delta","delta":"hi"}\n\n'
+        data += f'data: {{"type":"{terminal}"}}\n\n'.encode()
+    fake = _FakeClient([(200, {"content-type": "text/event-stream"}, [data[:25], data[25:]])])
+    monkeypatch.setattr(xe, "_HTTP_CLIENT", fake)
+    before = dict(p._CODEX_HTTP)
+    engine_before = dict(xe._STATS)
+    response = TestClient(p.app).post("/p/xingchi/v1/responses", json={"model": "gpt-6.3-astra", "input": [], "stream": True})
+    success = terminal == "response.completed"
+    assert p._CODEX_HTTP["http_successful"] - before["http_successful"] == int(success)
+    assert p._CODEX_HTTP["http_failed"] - before["http_failed"] == int(not success)
+    assert xe._STATS["successful_requests"] - engine_before["successful_requests"] == int(success)
+    assert xe._STATS["failed_requests"] - engine_before["failed_requests"] == int(not success)
+    if terminal == "mid_stream_eof":
+        assert b"upstream_stream_incomplete" in response.content
+    else:
+        assert response.content == data
+    assert len(fake.requests) == 1
+
+
+def test_codex_precommit_empty_stream_retries_then_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ce, "BACKOFF_BASE_MS", 1)
+    monkeypatch.setattr(ce, "FIVE_XX_COOLDOWN_S", 0.0)
+    ok_sse = b'data: {"type":"response.created"}\n\ndata: {"type":"response.output_text.delta","delta":"ok"}\n\ndata: {"type":"response.completed"}\n\n'
+    fake = _FakeClient([
+        (200, {"content-type": "text/event-stream"}, [b'data: {"type":"response.created"}\n\n']),
+        (200, {"content-type": "text/event-stream"}, [ok_sse]),
+    ])
+    monkeypatch.setattr(xe, "_HTTP_CLIENT", fake)
+    r = TestClient(p.app).post("/p/12zx/v1/responses", json={"model": "gpt-6.3-astra", "input": [], "stream": True})
+    assert r.status_code == 200
+    assert b"response.completed" in r.content
+    assert len(fake.requests) == 2
+
+
+def test_codex_ui_serves_panel_html() -> None:
+    r = TestClient(p.app).get("/_ui")
+    assert r.status_code == 200
+    assert "Universal AI Proxy" in r.text
+    assert "providerSelect" in r.text
+    assert "/_models" in r.text
+
+
+def test_models_route_dispatches_and_discovery_tracks_health(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(md.Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("ZX12_API_KEY", "sk-12zx-discovery-secret")
+    monkeypatch.setattr(md, "_read_local_catalog", lambda *a, **k: {})
+
+    fake_disc = _FakeClient([
+        (200, {"content-type": "application/json"}, [b'{"data":[{"id":"gpt-6.3-astra"}]}']),
+    ])
+    monkeypatch.setattr(ce, "_SHARED_CLIENT", fake_disc)
+
+    client = TestClient(p.app)
+    m1 = client.get("/_models?provider=12zx").json()
+    assert m1["status"] == "ok"
+    assert m1["provider"] == "12zx"
+    assert "sk-12zx-discovery-secret" not in json.dumps(m1)
+    assert m1["models"][0]["health_status"] == "listed"
+
+    ok_sse = b'data: {"type":"response.created"}\n\ndata: {"type":"response.completed"}\n\n'
+    fake_codex = _FakeClient([
+        (200, {"content-type": "text/event-stream"}, [ok_sse]),
+        (503, {"content-type": "application/json"}, [b'{"error":{"message":"Service temporarily unavailable"}}']),
+    ])
+    monkeypatch.setattr(xe, "_HTTP_CLIENT", fake_codex)
+    monkeypatch.setattr(xe, "MAX_TRANSIENT_RETRIES", 0)
+
+    r_ok = client.post("/p/12zx/v1/responses", headers={"authorization": "Bearer sk-12zx-live"}, json={"model": "gpt-6.3-astra", "input": [], "stream": True})
+    assert r_ok.status_code == 200
+    assert client.get("/_models?provider=12zx").json()["models"][0]["health_status"] == "working"
+
+    r_fail = client.post("/p/12zx/v1/responses", headers={"authorization": "Bearer sk-12zx-live"}, json={"model": "gpt-6.3-astra", "input": [], "stream": True})
+    assert r_fail.status_code == 503
+    outage = client.get("/_models?provider=12zx").json()
+    assert outage["service_health"]["state"] == "down"
+    assert outage["models"][0]["health_status"] == "down"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows transport cleanup")
+def test_connection_reset_cleanup_detaches_transport() -> None:
+    import asyncio.proactor_events as pe
+    from types import SimpleNamespace
+
+    detached = []
+    if inspect.signature(asyncio.Server._detach).parameters.keys() == {"self"}:
+        server = SimpleNamespace(_detach=lambda: detached.append(True))
+    else:
+        server = SimpleNamespace(_detach=lambda transport: detached.append(transport))
+
+    def reset(_):
+        raise ConnectionResetError(10054, "connection reset")
+
+    sock = SimpleNamespace(shutdown=reset, close=lambda: None, fileno=lambda: 1)
+    transport = SimpleNamespace(
+        _called_connection_lost=False,
+        _sock=sock,
+        _server=server,
+        _protocol=SimpleNamespace(connection_lost=lambda exc: None),
+    )
+    pe._ProactorBasePipeTransport._call_connection_lost(transport, None)
+    assert detached
+    assert transport._sock is None and transport._server is None
+    assert transport._called_connection_lost
