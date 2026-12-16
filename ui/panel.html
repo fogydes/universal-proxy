@@ -652,6 +652,8 @@
   .tag.bad { border-color: var(--bad-bd); background: var(--bad-bg); color: var(--bad); font-weight: 700; }
   .tag.warn { border-color: var(--warn-bd); background: var(--warn-bg); color: var(--warn); font-weight: 700; }
   .tag.cat { color: var(--muted); }
+  .act-group { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; flex-wrap: nowrap; }
+  .empty-actions { margin-top: 10px; display: inline-flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 
   /* ---------- Live Interception Feed ---------- */
 
@@ -1530,7 +1532,21 @@ function renderModels() {
     const td = document.createElement("td");
     td.colSpan = 5;
     td.className = "empty-state";
-    td.textContent = (data.models || []).length ? "No models match your active filter." : "No models discovered yet.";
+    const listedCount = (data.models || []).filter((m) => m.source !== "local_catalog").length;
+    if (state.modelFilter === "working" && listedCount > 0) {
+      const msg = document.createElement("div");
+      msg.textContent = "No verified working inference recorded yet — send traffic through this provider or click Verify on a listed model.";
+      const actions = document.createElement("div");
+      actions.className = "empty-actions";
+      const showBtn = document.createElement("button");
+      showBtn.type = "button";
+      showBtn.textContent = "Show Listed Models (" + num(listedCount) + ")";
+      showBtn.onclick = () => setModelFilter("all");
+      actions.append(showBtn);
+      td.append(msg, actions);
+    } else {
+      td.textContent = (data.models || []).length ? "No models match your active filter." : "No models discovered yet.";
+    }
     tr.append(td);
     tbody.append(tr);
     return;
@@ -1615,11 +1631,22 @@ function renderModels() {
 
     const tdAct = document.createElement("td");
     tdAct.style.textAlign = "right";
+    const actGroup = document.createElement("div");
+    actGroup.className = "act-group";
+    if (m.source !== "local_catalog") {
+      const verifyBtn = document.createElement("button");
+      verifyBtn.type = "button";
+      verifyBtn.textContent = hs === "working" ? "Re-verify" : "Verify";
+      verifyBtn.title = "Run one live check for " + m.id + " through this proxy";
+      verifyBtn.onclick = () => verifyModelRow(data.provider || state.selectedProvider, m, verifyBtn);
+      actGroup.append(verifyBtn);
+    }
     const copyBtn = document.createElement("button");
     copyBtn.type = "button";
     copyBtn.textContent = "Copy ID";
     copyBtn.onclick = () => copyToClipboard(m.id, copyBtn, "Copied");
-    tdAct.append(copyBtn);
+    actGroup.append(copyBtn);
+    tdAct.append(actGroup);
 
     tr.append(tdId, tdCtx, tdCaps, tdHealth, tdAct);
     frag.append(tr);
@@ -1702,6 +1729,34 @@ async function loadModels(force) {
     $("modelsMetaText").textContent = "Failed to query /_models";
   } finally {
     if (btn) btn.textContent = "Query Upstream";
+  }
+}
+
+async function verifyModelRow(providerId, modelObj, btn) {
+  const prev = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Testing...";
+  try {
+    const res = await fetch("/_models/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        provider: providerId,
+        model: modelObj.id,
+        endpoints: modelObj.endpoints || [],
+      }),
+    });
+    const out = await res.json();
+    if (!out.ok) {
+      $("modelsMetaText").textContent = modelObj.id + " verification failed (" + (out.error || ("HTTP " + out.status)) + ")";
+    }
+    await poll();
+    await loadModels(false);
+  } catch (e) {
+    btn.textContent = "Error";
+    setTimeout(() => { btn.textContent = prev; }, 1400);
+  } finally {
+    btn.disabled = false;
   }
 }
 

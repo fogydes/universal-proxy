@@ -334,6 +334,34 @@ def test_models_route_dispatches_and_discovery_tracks_health(monkeypatch: pytest
     assert prov_fail["last_error"]
 
 
+def test_models_discovery_503_retries_html_clean_and_verify(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(md.Path, "home", lambda: Path("/nonexistent-home-dir"))
+    monkeypatch.setenv("ZX12_API_KEY", "sk-12zx-verify")
+    monkeypatch.setattr(md, "_read_local_catalog", lambda *a, **k: {})
+
+    fake_disc = _FakeClient([
+        (503, {"content-type": "text/html"}, [b"<html><head><title>503 Service Temporarily Unavailable</title></head><body>nginx/1.28.3</body></html>"]),
+        (503, {"content-type": "text/html"}, [b"<html><body>503 Service Temporarily Unavailable</body></html>"]),
+        (200, {"content-type": "application/json"}, [b'{"data":[{"id":"gpt-6.3-astra"}]}']),
+    ])
+    monkeypatch.setattr(ce, "_SHARED_CLIENT", fake_disc)
+
+    client = TestClient(p.app)
+    res = client.get("/_models?provider=12zx").json()
+    assert res["status"] == "ok"
+    assert res["models"][0]["id"] == "gpt-6.3-astra"
+    assert len(fake_disc.requests) == 3
+
+    ok_sse = b'data: {"type":"response.created"}\n\ndata: {"type":"response.completed"}\n\n'
+    fake_verify = _FakeClient([(200, {"content-type": "text/event-stream"}, [ok_sse])])
+    monkeypatch.setattr(xe, "_HTTP_CLIENT", fake_verify)
+    vres = client.post("/_models/verify", json={"provider": "12zx", "model": "gpt-6.3-astra"})
+    assert vres.status_code == 200
+    assert vres.json()["ok"] is True
+    assert fake_verify.requests[0]["headers"].get("user-agent") == "codex_cli_rs/0.150.0"
+    assert client.get("/_models?provider=12zx").json()["models"][0]["health_status"] == "working"
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows transport cleanup")
 def test_connection_reset_cleanup_detaches_transport() -> None:
     import asyncio.proactor_events as pe

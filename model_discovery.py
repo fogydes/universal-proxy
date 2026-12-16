@@ -9,6 +9,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import time
 from typing import Any, Callable, Mapping, Optional
@@ -27,6 +28,71 @@ _CACHE_LOCKS: dict[int, asyncio.Lock] = {}
 
 _SERVICE_HEALTH_BY_PROVIDER: dict[str, dict[str, Any]] = {}
 _MODEL_HEALTH_BY_PROVIDER: dict[str, dict[str, dict[str, Any]]] = {}
+_HEALTH_STATE_PATH: Path | None = Path(__file__).resolve().parent / "logs" / "health_state.json"
+_HEALTH_STATE_LOADED = False
+_HEALTH_TTL_S = 12 * 3600.0
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _clean_error_text(raw: str, limit: int = 180) -> str:
+    txt = _HTML_TAG_RE.sub(" ", raw or "")
+    txt = " ".join(txt.split())
+    return txt[:limit]
+
+
+def _save_health_state() -> None:
+    path = _HEALTH_STATE_PATH
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "saved_at": time.time(),
+            "service": _SERVICE_HEALTH_BY_PROVIDER,
+            "models": _MODEL_HEALTH_BY_PROVIDER,
+        }
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload), encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        pass
+
+
+def _load_health_state_once() -> None:
+    global _HEALTH_STATE_LOADED
+    if _HEALTH_STATE_LOADED:
+        return
+    _HEALTH_STATE_LOADED = True
+    path = _HEALTH_STATE_PATH
+    if path is None or not path.is_file():
+        return
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+        now = time.time()
+        svc_map = raw.get("service") or {}
+        if isinstance(svc_map, dict):
+            for pid, sv in svc_map.items():
+                if not isinstance(sv, dict):
+                    continue
+                ts = max(sv.get("last_ok_at") or 0.0, sv.get("last_error_at") or 0.0)
+                if ts and (now - ts) <= _HEALTH_TTL_S:
+                    _SERVICE_HEALTH_BY_PROVIDER[pid] = dict(sv)
+        mod_map = raw.get("models") or {}
+        if isinstance(mod_map, dict):
+            for pid, entries in mod_map.items():
+                if not isinstance(entries, dict):
+                    continue
+                kept: dict[str, dict[str, Any]] = {}
+                for mid, mh in entries.items():
+                    if not isinstance(mh, dict):
+                        continue
+                    ts = max(mh.get("last_ok_at") or 0.0, mh.get("last_error_at") or 0.0)
+                    if ts and (now - ts) <= _HEALTH_TTL_S:
+                        kept[mid] = dict(mh)
+                if kept:
+                    _MODEL_HEALTH_BY_PROVIDER[pid] = kept
+    except Exception:
+        pass
 
 
 def _get_lock() -> asyncio.Lock:
@@ -50,6 +116,7 @@ def _default_service_health() -> dict[str, Any]:
 
 
 def _service_health(provider_id: str) -> dict[str, Any]:
+    _load_health_state_once()
     key = (provider_id or "xingchi").lower()
     st = _SERVICE_HEALTH_BY_PROVIDER.get(key)
     if st is None:
@@ -59,6 +126,7 @@ def _service_health(provider_id: str) -> dict[str, Any]:
 
 
 def _model_health(provider_id: str) -> dict[str, dict[str, Any]]:
+    _load_health_state_once()
     key = (provider_id or "xingchi").lower()
     mh = _MODEL_HEALTH_BY_PROVIDER.get(key)
     if mh is None:
@@ -89,12 +157,12 @@ def _extract_error_snippet(body: bytes) -> str:
         if isinstance(parsed, dict):
             err = parsed.get("error")
             if isinstance(err, dict) and err.get("message"):
-                return str(err["message"])[:180]
+                return _clean_error_text(str(err["message"]), 180)
             if parsed.get("message"):
-                return str(parsed["message"])[:180]
+                return _clean_error_text(str(parsed["message"]), 180)
     except Exception:
         pass
-    return text[:180]
+    return _clean_error_text(text, 180)
 
 
 def observe_model_outcome(
@@ -157,6 +225,7 @@ def observe_model_outcome(
             "consecutive_failures": int(prev.get("consecutive_failures", 0)) + 1,
         }
 
+    _save_health_state()
     return svc["state"] != prev_state
 
 
@@ -342,10 +411,13 @@ def _extract_models_list(payload: Any) -> list[dict[str, Any]]:
 
 
 def _reset_cache_for_tests() -> None:
+    global _HEALTH_STATE_PATH, _HEALTH_STATE_LOADED
     _CACHES.clear()
     _OBSERVED_KEYS_BY_PROVIDER.clear()
     _MODEL_HEALTH_BY_PROVIDER.clear()
     _SERVICE_HEALTH_BY_PROVIDER.clear()
+    _HEALTH_STATE_PATH = None
+    _HEALTH_STATE_LOADED = True
 
 
 def _annotate_payload(payload: dict[str, Any], cached: bool, provider_id: str) -> dict[str, Any]:
@@ -444,7 +516,7 @@ async def discover_models(
             client = client_getter()
             url = f"{eff_upstream.rstrip('/')}/v1/models"
             for source, secret in creds[:3]:
-                for attempt in range(2):
+                for attempt in range(5):
                     req = client.build_request(
                         "GET",
                         url,
@@ -471,14 +543,17 @@ async def discover_models(
                                     upstream_models[entry["id"]] = entry
                                 elif entry.get("endpoints") and not existing.get("endpoints"):
                                     existing["endpoints"] = entry["endpoints"]
-                        elif resp.status_code in (502, 503, 504) and attempt == 0:
+                        elif resp.status_code in (502, 503, 504) and attempt < 4:
                             retryable = True
+                            msg = _clean_error_text(body.decode("utf-8", errors="replace"), 180)
+                            if not used_sources:
+                                upstream_error = f"HTTP {resp.status_code}: {msg}" if msg else f"HTTP {resp.status_code}"
                         else:
-                            msg = body.decode("utf-8", errors="replace").strip()[:220]
+                            msg = _clean_error_text(body.decode("utf-8", errors="replace"), 180)
                             if not used_sources:
                                 upstream_error = f"HTTP {resp.status_code}: {msg}" if msg else f"HTTP {resp.status_code}"
                     except Exception as exc:
-                        if attempt == 0:
+                        if attempt < 4:
                             retryable = True
                         elif not used_sources:
                             upstream_error = f"{type(exc).__name__}: {exc}".strip(": ")
@@ -490,7 +565,7 @@ async def discover_models(
                                 pass
                     if not retryable:
                         break
-                    await asyncio.sleep(0.25)
+                    await asyncio.sleep(0.2 * (attempt + 1))
 
         if not used_sources and cache_entry["payload"] is not None:
             for pm in (cache_entry["payload"].get("models") or []):

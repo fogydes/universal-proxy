@@ -365,6 +365,74 @@ async def models_discovery(refresh: bool = False, provider: str = "") -> JSONRes
     return JSONResponse(data)
 
 
+@app.post("/_models/verify")
+async def verify_model(request: Request) -> JSONResponse:
+    """Explicit user-triggered live verification for a single listed model."""
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "Invalid JSON body."}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"ok": False, "error": "Expected JSON object."}, status_code=400)
+
+    pid = str(body.get("provider") or providers.get_default_provider_id()).strip()
+    model = str(body.get("model") or "").strip()
+    spec = providers.resolve_provider(pid)
+    if spec is None:
+        return JSONResponse({"ok": False, "error": f"Unknown provider '{pid}'."}, status_code=404)
+    if not model:
+        return JSONResponse({"ok": False, "error": "Missing model ID."}, status_code=400)
+
+    creds = model_discovery._collect_credentials(spec)
+    if not creds:
+        return JSONResponse({"ok": False, "error": f"No API key configured for {spec.label}."}, status_code=400)
+    _, secret = creds[0]
+
+    endpoints = [str(e).lower() for e in (body.get("endpoints") or [])]
+    low_m = model.lower()
+    use_claude = ("anthropic" in endpoints or "messages" in endpoints or low_m.startswith("claude")) and "openai" not in endpoints
+    t0 = time.monotonic()
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1", timeout=60.0) as local:
+        if use_claude:
+            resp = await local.post(
+                f"/p/{spec.id}/v1/messages",
+                headers={
+                    "x-api-key": secret,
+                    "Authorization": f"Bearer {secret}",
+                    "anthropic-version": "2023-06-01",
+                    "User-Agent": "claude-cli/2.1.326 (external, cli)",
+                    "content-type": "application/json",
+                },
+                json={"model": model, "max_tokens": 16, "messages": [{"role": "user", "content": "Reply OK"}], "stream": True},
+            )
+            raw = await resp.aread()
+            ok = 200 <= resp.status_code < 300 and (b"message_stop" in raw or b"content_block_delta" in raw)
+        else:
+            resp = await local.post(
+                f"/p/{spec.id}/v1/responses",
+                headers={
+                    "Authorization": f"Bearer {secret}",
+                    "User-Agent": "codex_cli_rs/0.150.0",
+                    "content-type": "application/json",
+                },
+                json={
+                    "model": model,
+                    "input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Reply OK"}]}],
+                    "stream": True,
+                },
+            )
+            raw = await resp.aread()
+            ok = 200 <= resp.status_code < 300 and b"response.completed" in raw
+
+    elapsed_ms = max(1, int(round((time.monotonic() - t0) * 1000)))
+    err = "" if ok else model_discovery._extract_error_snippet(raw) or f"HTTP {resp.status_code}"
+    return JSONResponse(
+        {"ok": ok, "provider": spec.id, "model": model, "status": resp.status_code, "elapsed_ms": elapsed_ms, "error": err},
+        status_code=200,
+    )
+
+
 @app.get("/_ui", response_class=HTMLResponse)
 async def ui() -> HTMLResponse:
     return await claude_engine.ui()
