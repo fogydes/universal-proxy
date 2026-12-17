@@ -87,7 +87,7 @@ def test_unified_health_providers_and_stats() -> None:
     assert d["proxy"] == "universal-proxy"
     assert d["model_fallback"] is False
     pids = {item["id"] for item in d["providers"]}
-    assert {"xingchi", "agentrouter"} <= pids
+    assert {"xingchi", "agentrouter", "adaption", "openminds"} <= pids
     assert "12zx" not in pids
 
     pr = client.get("/_providers")
@@ -137,6 +137,78 @@ def test_multi_provider_prefix_and_header_routing(monkeypatch: pytest.MonkeyPatc
     )
     assert r3.status_code == 200
     assert fake_codex.requests[1]["url"] == "https://relay.example.com/v1/responses"
+
+
+def test_adaption_provider_routing_and_bearer_auth(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ADAPTION_API_KEY", "pt_live_env_adaption")
+    providers.rebuild_registry()
+
+    fake_cl = _FakeClient([
+        (200, {"content-type": "text/event-stream"}, _valid_claude_sse("from-adaption")),
+    ])
+    monkeypatch.setattr(ce, "_SHARED_CLIENT", fake_cl)
+
+    ok_sse = b'data: {"type":"response.created","response":{"id":"r_ad"}}\n\ndata: {"type":"response.completed","response":{"id":"r_ad"}}\n\n'
+    fake_codex = _FakeClient([
+        (200, {"content-type": "text/event-stream"}, [ok_sse]),
+    ])
+    monkeypatch.setattr(xe, "_HTTP_CLIENT", fake_codex)
+
+    client = TestClient(p.app)
+
+    r_msg = client.post(
+        "/p/adaption/v1/messages",
+        headers={"x-api-key": "local-dummy"},
+        json={"model": "qwen4-35b-a3b", "max_tokens": 16, "stream": True, "messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert r_msg.status_code == 200
+    assert b"from-adaption" in r_msg.content
+    assert fake_cl.requests[0]["url"] == "https://api.prod.adaptionlabs.ai/api/v1/messages"
+    low_hdrs = {k.lower(): v for k, v in fake_cl.requests[0]["headers"].items()}
+    assert low_hdrs.get("authorization") == "Bearer pt_live_env_adaption"
+
+    r_resp = client.post(
+        "/p/ad/v1/responses",
+        json={"model": "qwen4-35b-a3b", "input": [], "stream": True},
+    )
+    assert r_resp.status_code == 200
+    assert fake_codex.requests[0]["url"] == "https://api.prod.adaptionlabs.ai/api/v1/responses"
+    cx_hdrs = {k.lower(): v for k, v in fake_codex.requests[0]["headers"].items()}
+    assert cx_hdrs.get("authorization") == "Bearer pt_live_env_adaption"
+
+
+def test_openminds_provider_injects_default_instructions_and_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENMINDS_API_KEY", "sk-om-test-env")
+    providers.rebuild_registry()
+
+    ok_sse = b'data: {"type":"response.created","response":{"id":"r_om"}}\n\ndata: {"type":"response.completed","response":{"id":"r_om"}}\n\n'
+    fake_codex = _FakeClient([
+        (200, {"content-type": "text/event-stream"}, [ok_sse]),
+        (200, {"content-type": "text/event-stream"}, [ok_sse]),
+    ])
+    monkeypatch.setattr(xe, "_HTTP_CLIENT", fake_codex)
+
+    client = TestClient(p.app)
+
+    r1 = client.post(
+        "/p/openminds/v1/responses",
+        json={"model": "gpt-6.1-sol", "input": [], "stream": True},
+    )
+    assert r1.status_code == 200
+    assert fake_codex.requests[0]["url"] == "https://openminds.one/v1/responses"
+    sent1 = json.loads(fake_codex.requests[0]["body"])
+    assert sent1["instructions"] == "You are a helpful assistant."
+    assert {k.lower(): v for k, v in fake_codex.requests[0]["headers"].items()}.get("authorization") == "Bearer sk-om-test-env"
+
+    r2 = client.post(
+        "/p/om/v1/responses",
+        headers={"authorization": "Bearer sk-om-explicit"},
+        json={"model": "gpt-6-astra", "instructions": "Custom Codex prompt", "input": [], "stream": True},
+    )
+    assert r2.status_code == 200
+    sent2 = json.loads(fake_codex.requests[1]["body"])
+    assert sent2["instructions"] == "Custom Codex prompt"
+    assert {k.lower(): v for k, v in fake_codex.requests[1]["headers"].items()}.get("authorization") == "Bearer sk-om-explicit"
 
 
 def test_claude_messages_502_recovery_and_turn_compaction(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -398,3 +470,85 @@ def test_connection_reset_cleanup_detaches_transport() -> None:
     assert detached
     assert transport._sock is None and transport._server is None
     assert transport._called_connection_lost
+
+
+def test_runtime_routing_disable_and_force_all_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENMINDS_API_KEY", "sk-om-reroute-env")
+    ok_sse = b'data: {"type":"response.created"}\n\ndata: {"type":"response.completed"}\n\n'
+    fake = _FakeClient([
+        (200, {"content-type": "text/event-stream"}, [ok_sse]),
+        (200, {"content-type": "text/event-stream"}, [ok_sse]),
+        (200, {"content-type": "text/event-stream"}, [ok_sse]),
+    ])
+    monkeypatch.setattr(xe, "_HTTP_CLIENT", fake)
+
+    client = TestClient(p.app)
+
+    # 1. Disable agentrouter: direct calls return 503 provider_disabled
+    res_dis = client.post("/_routing", json={"provider": "agentrouter", "enabled": False})
+    assert res_dis.status_code == 200
+    assert "agentrouter" in res_dis.json()["disabled_providers"]
+    blocked = client.post("/p/agentrouter/v1/responses", json={"model": "gpt-6.3-astra", "input": [], "stream": True})
+    assert blocked.status_code == 503
+    assert blocked.json()["error"]["type"] == "provider_disabled"
+
+    # 2. Switch active provider to openminds & force_active_all=True
+    res_pin = client.post("/_routing", json={"active_provider": "openminds", "force_active_all": True})
+    assert res_pin.status_code == 200
+    assert res_pin.json()["active_provider"] == "openminds"
+    assert res_pin.json()["force_active_all"] is True
+
+    # Calling /p/xingchi/v1/responses AND /v1/responses while carrying old xingchi key
+    # must route to openminds.one AND swap Authorization to OPENMINDS_API_KEY
+    r1 = client.post(
+        "/p/xingchi/v1/responses",
+        headers={"authorization": "Bearer sk-old-xingchi-token"},
+        json={"model": "gpt-6.3-astra", "input": [{"type": "message", "role": "user", "content": "hi"}], "stream": True},
+    )
+    assert r1.status_code == 200
+    assert fake.requests[0]["url"] == "https://openminds.one/v1/responses"
+    hdrs0 = {k.lower(): v for k, v in fake.requests[0]["headers"].items()}
+    assert hdrs0["authorization"] == "Bearer sk-om-reroute-env"
+
+    r2 = client.post(
+        "/v1/responses",
+        headers={"authorization": "Bearer sk-old-xingchi-token"},
+        json={"model": "gpt-6.3-astra", "input": [{"type": "message", "role": "user", "content": "hi"}], "stream": True},
+    )
+    assert r2.status_code == 200
+    assert fake.requests[1]["url"] == "https://openminds.one/v1/responses"
+    hdrs1 = {k.lower(): v for k, v in fake.requests[1]["headers"].items()}
+    assert hdrs1["authorization"] == "Bearer sk-om-reroute-env"
+
+    # 3. Cannot disable every provider
+    for pid in ("xingchi", "adaption"):
+        client.post("/_routing", json={"provider": pid, "enabled": False})
+    last_err = client.post("/_routing", json={"provider": "openminds", "enabled": False})
+    assert last_err.status_code == 400
+
+    # 4. Re-enable and clear override
+    client.post("/_routing", json={"force_active_all": False})
+    client.post("/_routing", json={"provider": "agentrouter", "enabled": True})
+    r3 = client.post("/p/agentrouter/v1/responses", json={"model": "gpt-6.3-astra", "input": [], "stream": True})
+    assert r3.status_code == 200
+    assert fake.requests[2]["url"] == "https://agentrouter.org/v1/responses"
+
+
+def test_verify_gemini_model_uses_chat_completions_not_codex(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(md, "_collect_credentials", lambda spec: [("env:AGENTROUTER_API_KEY", "sk-ar-gemini")])
+    monkeypatch.setattr(md, "_read_local_catalog", lambda *a, **k: {})
+    fake = _FakeClient([
+        (200, {"content-type": "application/json"}, [b'{"id":"cmpl-1","choices":[{"message":{"content":"OK"}}]}']),
+    ])
+    monkeypatch.setattr(ce, "_SHARED_CLIENT", fake)
+    client = TestClient(p.app)
+    vres = client.post(
+        "/_models/verify",
+        json={"provider": "agentrouter", "model": "gemini-4-neon", "endpoints": ["gemini", "openai"]},
+    )
+    assert vres.status_code == 200
+    assert vres.json()["ok"] is True
+    assert fake.requests[0]["url"] == "https://agentrouter.org/v1/chat/completions"
+    assert "claude-cli" in fake.requests[0]["headers"].get("user-agent", "")
+
+

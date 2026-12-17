@@ -522,19 +522,56 @@ def resolve_api_key(provider: Optional[providers.ProviderSpec] = None) -> str:
     return ""
 
 
+def _extract_real_token(headers: dict[str, str]) -> str:
+    """Extract caller bearer/x-api-key credential, ignoring placeholder local/dummy tokens."""
+    for hk, hv in headers.items():
+        lk = hk.lower()
+        val = (hv or "").strip()
+        if not val:
+            continue
+        if lk == "authorization" and "bearer" in val.lower():
+            tok = val.split(None, 1)[1].strip()
+            if tok and not tok.startswith("local-") and tok != "dummy":
+                return tok
+        elif lk == "x-api-key":
+            if not val.startswith("local-") and val != "dummy":
+                return val
+    return ""
+
+
 def build_upstream_headers(
     client_headers: dict[str, str],
     provider: Optional[providers.ProviderSpec] = None,
+    *,
+    prefer_env_auth: bool = False,
 ) -> dict[str, str]:
     """Forward caller headers faithfully while normalizing hop-by-hop & encoding."""
     strip_proxy_meta = HOP_BY_HOP | {"x-proxy-provider", "x-proxy-upstream"}
     headers = {k: v for k, v in client_headers.items() if k.lower() not in strip_proxy_meta}
     headers["accept-encoding"] = "identity"
     lower = {k.lower() for k in headers}
-    if "x-api-key" not in lower and "authorization" not in lower:
-        api_key = resolve_api_key(provider)
-        if api_key:
-            headers["x-api-key"] = api_key
+
+    api_key = resolve_api_key(provider) if prefer_env_auth else ""
+    if api_key:
+        token = api_key
+        for k in [hk for hk in headers if hk.lower() in ("x-api-key", "authorization")]:
+            del headers[k]
+        headers["x-api-key"] = token
+    else:
+        token = _extract_real_token(headers)
+        if not token:
+            api_key = resolve_api_key(provider)
+            if api_key:
+                token = api_key
+                # Strip placeholder auth headers before injecting fallback key
+                for k in [hk for hk in headers if hk.lower() in ("x-api-key", "authorization")]:
+                    del headers[k]
+                headers["x-api-key"] = token
+    if provider is not None and getattr(provider, "prefer_bearer_auth", False) and token:
+        for k in [hk for hk in headers if hk.lower() == "authorization"]:
+            del headers[k]
+        headers["Authorization"] = f"Bearer {token}"
+
     if "anthropic-version" not in lower:
         headers["anthropic-version"] = "2023-06-01"
     return headers
@@ -1869,10 +1906,12 @@ async def proxy(
     path: str,
     *,
     provider: Optional[providers.ProviderSpec] = None,
+    prefer_env_auth: bool = False,
 ) -> Response:
     spec = provider or providers.PROVIDERS[providers.get_default_provider_id()]
     norm_path = providers.normalize_api_path(path)
-    if not norm_path.lower().startswith("v1/"):
+    low_prefix = norm_path.lower()
+    if not low_prefix.startswith(("v1/", "v1beta/")):
         bump("local_404_responses")
         return JSONResponse(
             {"type": "error", "error": {"type": "not_found_error", "message": f"/{norm_path} is not an API path."}},
@@ -1906,7 +1945,7 @@ async def proxy(
     if stripped:
         vlog(f"stripped null fields: {', '.join(stripped)}")
 
-    headers = build_upstream_headers(dict(request.headers), provider=spec)
+    headers = build_upstream_headers(dict(request.headers), provider=spec, prefer_env_auth=prefer_env_auth)
     pending: Optional[dict[str, Any]] = None
     if is_messages:
         structure = request_structure(body)

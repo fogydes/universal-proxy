@@ -341,20 +341,33 @@ def compact_conversation_turns(
 def normalize_provider_request_fields(payload: dict, provider: providers.ProviderSpec) -> Tuple[dict, list[str]]:
     """
     Apply known provider compatibility normalizations before the first upstream call
-    so guaranteed 400s (e.g. unsupported 'persistent' reasoning.effort) never waste a round-trip.
+    so guaranteed 400s (e.g. unsupported 'persistent' reasoning.effort) or relay
+    default-prompt fallbacks never waste a round-trip or tokens.
     """
-    if not isinstance(payload, dict) or not provider.unsupported_efforts:
+    if not isinstance(payload, dict):
         return payload, []
-    reasoning = payload.get("reasoning")
-    if isinstance(reasoning, dict):
-        eff = str(reasoning.get("effort") or "").strip().lower()
-        replacement = provider.unsupported_efforts.get(eff)
-        if replacement:
+    clean: Optional[dict] = None
+    applied: list[str] = []
+
+    if provider.unsupported_efforts:
+        reasoning = payload.get("reasoning")
+        if isinstance(reasoning, dict):
+            eff = str(reasoning.get("effort") or "").strip().lower()
+            replacement = provider.unsupported_efforts.get(eff)
+            if replacement:
+                clean = copy.deepcopy(payload)
+                clean["reasoning"]["effort"] = replacement
+                _STATS["effort_normalized"] += 1
+                applied.append(f"reasoning.effort:{eff}->{replacement}")
+
+    default_instr = (getattr(provider, "default_instructions", "") or "").strip()
+    if default_instr and not str(payload.get("instructions") or "").strip():
+        if clean is None:
             clean = copy.deepcopy(payload)
-            clean["reasoning"]["effort"] = replacement
-            _STATS["effort_normalized"] += 1
-            return clean, [f"reasoning.effort:{eff}->{replacement}"]
-    return payload, []
+        clean["instructions"] = default_instr
+        applied.append("instructions:default")
+
+    return (clean if clean is not None else payload), applied
 
 
 def sanitize_responses_payload(payload: dict, *, drop_effort_tier: bool = False) -> dict:
@@ -479,7 +492,12 @@ def _with_custom_models(payload: Dict[str, Any], cached_models: list[dict[str, A
     return merged
 
 
-async def list_models(request: Request, provider: Optional[providers.ProviderSpec] = None) -> JSONResponse:
+async def list_models(
+    request: Request,
+    provider: Optional[providers.ProviderSpec] = None,
+    *,
+    prefer_env_auth: bool = False,
+) -> JSONResponse:
     spec = provider or providers.PROVIDERS[providers.get_default_provider_id()]
     cached_models = _read_custom_models(spec.catalog_files)
     cache_entry = _MODELS_CACHES.setdefault(spec.id, {"fetched_at": 0.0, "payload": None})
@@ -490,7 +508,10 @@ async def list_models(request: Request, provider: Optional[providers.ProviderSpe
         return JSONResponse(status_code=200, content=_with_custom_models(cached_payload, cached_models))
 
     env_key = providers.resolve_provider_api_key(spec)
-    auth = request.headers.get("authorization") or (f"Bearer {env_key}" if env_key else "")
+    if prefer_env_auth and env_key:
+        auth = f"Bearer {env_key}"
+    else:
+        auth = request.headers.get("authorization") or (f"Bearer {env_key}" if env_key else "")
     headers: dict[str, str] = {"Authorization": auth} if auth else {}
     for hk in ("user-agent", "originator"):
         hv = request.headers.get(hk)
@@ -718,7 +739,12 @@ def _set_header_ci(hdrs: Dict[str, str], name: str, value: str) -> None:
     hdrs[name] = value
 
 
-def _build_upstream_headers(request: Request, provider: providers.ProviderSpec) -> Dict[str, str]:
+def _build_upstream_headers(
+    request: Request,
+    provider: providers.ProviderSpec,
+    *,
+    prefer_env_auth: bool = False,
+) -> Dict[str, str]:
     out: Dict[str, str] = {}
     for k, v in request.headers.items():
         if k.lower() not in HOP_BY_HOP:
@@ -727,7 +753,9 @@ def _build_upstream_headers(request: Request, provider: providers.ProviderSpec) 
     auth_hdr = request.headers.get("authorization")
     env_key = providers.resolve_provider_api_key(provider)
     token = ""
-    if auth_hdr and "bearer" in auth_hdr.lower():
+    if prefer_env_auth and env_key:
+        token = env_key
+    elif auth_hdr and "bearer" in auth_hdr.lower():
         extracted = auth_hdr.split(None, 1)[1].strip()
         if extracted and not extracted.startswith("local-") and extracted != "dummy":
             token = extracted
@@ -748,7 +776,12 @@ def _build_upstream_headers(request: Request, provider: providers.ProviderSpec) 
     return out
 
 
-async def handle_responses(request: Request, provider: Optional[providers.ProviderSpec] = None) -> Response:
+async def handle_responses(
+    request: Request,
+    provider: Optional[providers.ProviderSpec] = None,
+    *,
+    prefer_env_auth: bool = False,
+) -> Response:
     spec = provider or providers.PROVIDERS[providers.get_default_provider_id()]
     _STATS["total_requests"] += 1
     body_bytes = await request.body()
@@ -784,7 +817,7 @@ async def handle_responses(request: Request, provider: Optional[providers.Provid
             active_payload["input"] = compacted_input
             claude_engine.log(f"turn compaction: {orig_t} -> {new_t} assistant turns  [{spec.id} · codex]")
 
-    headers = _build_upstream_headers(request, spec)
+    headers = _build_upstream_headers(request, spec, prefer_env_auth=prefer_env_auth)
     upstream_url = f"{spec.upstream}/v1/responses"
     client = get_http_client()
 

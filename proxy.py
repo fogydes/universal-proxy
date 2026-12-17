@@ -247,12 +247,15 @@ def _provider_summary() -> list[dict[str, Any]]:
             guards.append("stateless 400 recovery")
         if spec.static_dns_fallbacks:
             guards.append("DNS fallback")
+        if spec.default_instructions:
+            guards.append("default instructions")
         out.append({
             "id": pid,
             "label": spec.label,
             "upstream": spec.upstream_safe,
             "prefix": f"/p/{pid}",
             "default": pid == default_id,
+            "enabled": providers.is_provider_enabled(pid),
             "health": svc.get("state", "unknown"),
             "last_status": svc.get("last_status"),
             "last_error": svc.get("last_error") or "",
@@ -280,6 +283,7 @@ async def health() -> JSONResponse:
         "listen": f"{claude_engine.LISTEN_HOST}:{claude_engine.PORT}",
         "upstream": default_spec.upstream_safe,
         "default_provider": default_spec.id,
+        "force_active_all": providers.is_force_active_all(),
         "providers": _provider_summary(),
         "stream_mode": claude_engine.STREAM_MODE,
         "max_attempts": claude_engine.MAX_ATTEMPTS,
@@ -322,6 +326,8 @@ async def stats() -> JSONResponse:
         "upstream_5xx": c_stats.get("upstream_5xx", 0) + _CODEX_HTTP["http_5xx"],
         "uptime_seconds": round(time.time() - claude_engine._STARTED_AT, 1),
         "upstream": f"{len(providers.PROVIDERS)} providers ({default_spec.id} default)",
+        "default_provider": default_spec.id,
+        "force_active_all": providers.is_force_active_all(),
         "providers": _provider_summary(),
         "max_attempts": claude_engine.MAX_ATTEMPTS,
         "backoff_base_ms": claude_engine.BACKOFF_BASE_MS,
@@ -336,7 +342,54 @@ async def stats() -> JSONResponse:
 
 @app.get("/_providers")
 async def list_providers() -> JSONResponse:
-    return JSONResponse({"default": providers.get_default_provider_id(), "providers": _provider_summary()})
+    return JSONResponse({
+        "default": providers.get_default_provider_id(),
+        "force_active_all": providers.is_force_active_all(),
+        "providers": _provider_summary(),
+    })
+
+
+@app.get("/_routing")
+async def get_routing() -> JSONResponse:
+    return JSONResponse({**providers.get_routing_state(), "providers": _provider_summary()})
+
+
+@app.post("/_routing")
+async def update_routing(request: Request) -> JSONResponse:
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "Invalid JSON body."}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"ok": False, "error": "Expected JSON object."}, status_code=400)
+
+    changes: list[str] = []
+    if "provider" in body and "enabled" in body:
+        pid = str(body.get("provider") or "").strip()
+        enabled = bool(body.get("enabled"))
+        ok, err, _ = providers.set_provider_enabled(pid, enabled)
+        if not ok:
+            return JSONResponse({"ok": False, "error": err}, status_code=400)
+        changes.append(f"{pid}={'enabled' if enabled else 'disabled'}")
+
+    if "active_provider" in body and body.get("active_provider"):
+        apid = str(body.get("active_provider") or "").strip()
+        force_arg = bool(body["force_active_all"]) if "force_active_all" in body else None
+        ok, err, _ = providers.set_active_provider(apid, force_all=force_arg)
+        if not ok:
+            return JSONResponse({"ok": False, "error": err}, status_code=400)
+        changes.append(f"active={apid}")
+        if force_arg is not None:
+            changes.append(f"force_all={force_arg}")
+    elif "force_active_all" in body:
+        flag = bool(body.get("force_active_all"))
+        providers.set_force_active_all(flag)
+        changes.append(f"force_all={flag}")
+
+    if changes:
+        claude_engine.record_event(f"routing updated: {', '.join(changes)}  [gateway]")
+
+    return JSONResponse({"ok": True, **providers.get_routing_state(), "providers": _provider_summary()})
 
 
 @app.get("/_recovery")
@@ -389,7 +442,10 @@ async def verify_model(request: Request) -> JSONResponse:
 
     endpoints = [str(e).lower() for e in (body.get("endpoints") or [])]
     low_m = model.lower()
-    use_claude = ("anthropic" in endpoints or "messages" in endpoints or low_m.startswith("claude")) and "openai" not in endpoints
+    use_gemini_chat = "gemini" in endpoints or low_m.startswith("gemini")
+    use_claude = not use_gemini_chat and (
+        "anthropic" in endpoints or "messages" in endpoints or low_m.startswith("claude")
+    ) and "openai" not in endpoints
     t0 = time.monotonic()
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1", timeout=60.0) as local:
@@ -403,10 +459,22 @@ async def verify_model(request: Request) -> JSONResponse:
                     "User-Agent": "claude-cli/2.1.326 (external, cli)",
                     "content-type": "application/json",
                 },
-                json={"model": model, "max_tokens": 16, "messages": [{"role": "user", "content": "Reply OK"}], "stream": True},
+                json={"model": model, "max_tokens": 128, "messages": [{"role": "user", "content": "Reply OK"}], "stream": True},
             )
             raw = await resp.aread()
             ok = 200 <= resp.status_code < 300 and (b"message_stop" in raw or b"content_block_delta" in raw)
+        elif use_gemini_chat:
+            resp = await local.post(
+                f"/p/{spec.id}/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {secret}",
+                    "User-Agent": "claude-cli/2.1.326 (external, cli)",
+                    "content-type": "application/json",
+                },
+                json={"model": model, "max_tokens": 128, "messages": [{"role": "user", "content": "Reply OK"}], "stream": False},
+            )
+            raw = await resp.aread()
+            ok = 200 <= resp.status_code < 300 and b'"choices"' in raw
         else:
             resp = await local.post(
                 f"/p/{spec.id}/v1/responses",
@@ -462,8 +530,14 @@ async def root() -> JSONResponse:
 
 
 async def _dispatch(request: Request, raw_path: str) -> Response:
-    spec, norm_path, err = providers.resolve_route(raw_path, request.headers)
+    spec, norm_path, err, err_code, rerouted = providers.resolve_route_with_meta(raw_path, request.headers)
     if spec is None:
+        if err_code == "provider_disabled":
+            claude_engine.record_event(f"blocked disabled route /{raw_path}: {err}  [gateway]")
+            return JSONResponse(
+                {"type": "error", "error": {"type": "provider_disabled", "message": err or "Provider is disabled."}},
+                status_code=503,
+            )
         claude_engine.bump("local_404_responses")
         return JSONResponse(
             {"type": "error", "error": {"type": "not_found_error", "message": err or f"Unknown route /{raw_path}"}},
@@ -480,7 +554,7 @@ async def _dispatch(request: Request, raw_path: str) -> Response:
         claude_engine.record_event(f"{request.method} /{norm_path} -> {spec.upstream_safe}/{norm_path}  [{spec.id} · codex]")
         started_at = time.monotonic()
         try:
-            resp = await codex_engine.handle_responses(request, provider=spec)
+            resp = await codex_engine.handle_responses(request, provider=spec, prefer_env_auth=rerouted)
         except httpx.HTTPError as exc:
             _CODEX_HTTP["http_failed"] += 1
             _CODEX_HTTP["http_5xx"] += 1
@@ -505,16 +579,20 @@ async def _dispatch(request: Request, raw_path: str) -> Response:
 
     if request.method.upper() == "GET" and low_norm in ("v1/models", "models"):
         if _is_codex_models_request(request):
-            return await codex_engine.list_models(request, provider=spec)
-        return await claude_engine.proxy(request, "v1/models", provider=spec)
+            return await codex_engine.list_models(request, provider=spec, prefer_env_auth=rerouted)
+        return await claude_engine.proxy(request, "v1/models", provider=spec, prefer_env_auth=rerouted)
 
-    is_messages = low_norm == "v1/messages"
-    model = model_discovery.extract_model_from_body(await request.body()) if is_messages else ""
-    if is_messages:
+    is_inference_call = low_norm in ("v1/messages", "v1/chat/completions") or (
+        low_norm.startswith("v1beta/") and (":generatecontent" in low_norm or ":streamgeneratecontent" in low_norm)
+    )
+    model = model_discovery.extract_model_from_body(await request.body()) if is_inference_call else ""
+    if not model and low_norm.startswith("v1beta/models/"):
+        model = low_norm.split("v1beta/models/", 1)[1].split(":", 1)[0].strip()
+    if is_inference_call:
         _record_provider_hit(spec.id)
     started_msg = time.monotonic()
-    resp = await claude_engine.proxy(request, norm_path, provider=spec)
-    if is_messages:
+    resp = await claude_engine.proxy(request, norm_path, provider=spec, prefer_env_auth=rerouted)
+    if is_inference_call:
         err_body = getattr(resp, "body", b"") if resp.status_code >= 400 else b""
         _record_provider_done(spec.id, resp.status_code, time.monotonic() - started_msg)
         if model_discovery.observe_model_outcome(model, resp.status_code, err_body, provider_id=spec.id):

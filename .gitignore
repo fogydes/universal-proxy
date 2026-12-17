@@ -20,6 +20,7 @@ logs/
 proxy-run*.log
 proxy-err*.log
 nohup.out
+.routing_state.json
 
 # ---------------------------------------------------------------------------
 # Python
