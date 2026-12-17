@@ -1379,7 +1379,8 @@ async def prime_stream(response: httpx.Response, client: httpx.AsyncClient) -> A
     source = _deadline_chunks(stream_iter, time.monotonic() + PRIME_TIMEOUT_S)
     try:
         async for chunk in source:
-            for text in framer.feed(chunk):
+            frames = framer.feed(chunk)
+            for idx, text in enumerate(frames):
                 etype, data, parseable = parse_frame(text)
                 seen.append(etype or "<untyped>")
                 reason = drop_reason(etype, data, parseable)
@@ -1398,6 +1399,7 @@ async def prime_stream(response: httpx.Response, client: httpx.AsyncClient) -> A
                     if cls == "transient":
                         log(f"upstream sent pre-commit transient SSE error (code={err_code or 'unknown'}) -- retrying cleanly")
                         return abandon("sse_upstream_error", "sse_upstream_errors_retried", five_xx=True, body=raw_bytes)
+                    primed.extend(frames[idx + 1:])
                     log(f"upstream sent permanent SSE error (code={err_code or 'unknown'}) -- forwarding verbatim")
                     return AttemptResult(
                         ok=True, reason="upstream_error_event", status=response.status_code,
@@ -1406,6 +1408,7 @@ async def prime_stream(response: httpx.Response, client: httpx.AsyncClient) -> A
                     )
 
                 if etype in COMMIT_EVENTS:
+                    primed.extend(frames[idx + 1:])
                     vlog("valid Anthropic SSE detected -- forwarding stream")
                     return AttemptResult(
                         ok=True, reason="valid_sse", status=response.status_code,

@@ -552,3 +552,29 @@ def test_verify_gemini_model_uses_chat_completions_not_codex(monkeypatch: pytest
     assert "claude-cli" in fake.requests[0]["headers"].get("user-agent", "")
 
 
+def test_claude_prime_preserves_trailing_frames_in_same_chunk(monkeypatch: pytest.MonkeyPatch) -> None:
+    bundled_first_chunk = (
+        b'event: message_start\ndata: {"type":"message_start","message":{"id":"m1","role":"assistant","content":[]}}\n\n'
+        b'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call_1","name":"Bash","input":{}}}\n\n'
+        b'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"command\\": \\""}}\n\n'
+    )
+    second_chunk = (
+        b'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"Get-Date\\"}"}}\n\n'
+        b'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n'
+        b'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+    )
+    fake = _FakeClient([(200, {"content-type": "text/event-stream"}, [bundled_first_chunk, second_chunk])])
+    monkeypatch.setattr(ce, "_SHARED_CLIENT", fake)
+
+    r = TestClient(p.app).post(
+        "/p/adaption/v1/messages",
+        headers={"x-api-key": "local-dummy", "anthropic-version": "2023-06-01"},
+        json={"model": "qwen3.5-397b", "max_tokens": 128, "stream": True, "messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert r.status_code == 200
+    assert b'{\\"command\\": \\"' in r.content
+    assert b'Get-Date\\"}' in r.content
+    assert b"message_stop" in r.content
+
+
+
